@@ -21,9 +21,9 @@ Because the full text of Gordon & Guilfoos (2017) Chapter 14 (Section 14.3.7) is
 To maintain scientific rigor, this project explicitly distinguishes two fundamentally different activities:
 
 - **Mathematical & Computational Verification** (*"Are we solving the model equations correctly?"*):
-  Checked rigorously by the automated Pytest suite (`126` tests), covering parallel update semantics, collision prevention, cyclic spatial ordering, vehicle and class conservation, individual speed limits, boundary conditions, RNG reproducibility, JSON serialization safety, and agreement with analytical steady-state limits (homogeneous Eq. (6) at $p = 0$ and isolated-vehicle Eq. (7) for $0 \le p < 1$).
+  Checked rigorously by the automated Pytest suite (`141` tests across engine invariants, heterogeneous extension, Flask API, and background experiment/verification workflows), covering parallel update semantics, collision prevention, cyclic spatial ordering, vehicle and class conservation, individual speed limits, boundary conditions, RNG reproducibility, JSON serialization safety, and agreement with analytical steady-state limits (homogeneous Eq. (6) at $p = 0$ and isolated-vehicle Eq. (7) for $0 \le p < 1$).
 - **Empirical Real-World Validation** (*"Does this model accurately represent real highway traffic?"*):
-  Requires quantitative comparison against empirical real-world traffic datasets (e.g., highway loop-detector flow–density measurements, trajectory datasets such as NGSIM, or observed jam-wave propagation speeds). **Empirical validation has NOT been performed in Phase 1 or Phase 2 because no real-world traffic dataset is included in this repository.** All simulation results reported here are model outputs for verification and preliminary numerical exploration, not empirically validated real-world forecasts.
+  Requires quantitative comparison against empirical real-world traffic datasets (e.g., highway loop-detector flow–density measurements, trajectory datasets such as NGSIM, or observed jam-wave propagation speeds). **Empirical validation has NOT been performed in Phases 1–3 because no real-world traffic dataset is included in this repository.** All simulation results reported here are model outputs for verification and preliminary numerical exploration, not empirically validated real-world forecasts.
 
 ---
 
