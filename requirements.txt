@@ -1,0 +1,7 @@
+# Phase 1 dependencies (core simulation engine and automated tests)
+numpy>=1.26
+pytest>=8.0
+
+# Planned Phase 2 dependencies (UI and plotting - intentionally deferred):
+# flask
+# matplotlib
