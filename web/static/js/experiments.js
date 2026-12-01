@@ -1,12 +1,44 @@
-/* Experiment Lab (Experiments A, B, C) and Model Verification controllers.
- * All computation executes in Python via Flask; JS manages progress polling,
- * cancellation, table formatting, and PNG/CSV/JSON export links.
+/* Simplified Analysis Page Controller (Phase 3.1).
+ * Provides one-click access to:
+ *   1. Density vs. Traffic Flow (Fundamental Diagram)
+ *   2. Slow Vehicles vs. Traffic Flow (Slow Vehicle Impact)
+ *   3. Mathematical Verification (Deterministic p = 0 vs. Eq. 6)
+ * Advanced settings retain full control over repetitions, warm-up, measurement
+ * steps, seeds, and optional Parameter Sensitivity sweeps (Exp C).
  */
 
-window.TrafficExperiments = (function () {
+window.TrafficAnalysis = (function () {
   "use strict";
 
   const API = window.TrafficAPI;
+
+  const DESCRIPTIONS = {
+    fundamental_diagram:
+      "Measures how traffic flow and speed change from an empty road to full gridlock across different levels of random braking.",
+    slow_vehicle_impact:
+      "Shows how adding slower vehicles (0% to 100%) affects traffic flow and average speed on a single-lane road without overtaking.",
+    verification:
+      "Compares deterministic simulation results (no random braking) against the exact mathematical solution J(ρ) = min(ρ v_max, 1 − ρ).",
+    parameter_sensitivity:
+      "Varies one parameter at a time (random braking, maximum speed, or road length) while holding all other settings fixed.",
+  };
+
+  const RESULT_HEADINGS = {
+    fundamental_diagram: "Density vs. Traffic Flow",
+    slow_vehicle_impact: "Slow Vehicles vs. Traffic Flow",
+    verification: "Mathematical Verification",
+    parameter_sensitivity: "Parameter Sensitivity Analysis",
+  };
+
+  const PLOT_TITLES = {
+    flow_density: "Traffic Flow vs. Density",
+    speed_density: "Average Speed vs. Density",
+    slow_flow: "Slow Vehicles vs. Traffic Flow",
+    slow_speed: "Slow Vehicles vs. Average Speed",
+    sensitivity_flow: "Parameter vs. Traffic Flow",
+    sensitivity_speed: "Parameter vs. Average Speed",
+    verification_comparison: "Simulated vs. Exact Mathematical Flow",
+  };
 
   const SWEEP_DEFAULTS = {
     slowdown_prob: "0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6",
@@ -14,42 +46,32 @@ window.TrafficExperiments = (function () {
     road_length: "50, 100, 150, 200, 300, 500",
   };
 
-  const PLOT_TITLES = {
-    flow_density: "Flow vs. Density (Fundamental Diagram)",
-    speed_density: "Mean Speed vs. Density",
-    slow_flow: "Slow-Vehicle Proportion vs. Mean Flow",
-    slow_speed: "Slow-Vehicle Proportion vs. Mean Speed",
-    sensitivity_flow: "Parameter Sensitivity: Mean Flow",
-    sensitivity_speed: "Parameter Sensitivity: Mean Speed",
-  };
-
-  let activeExpType = "fundamental_diagram";
-  let currentJobId = null;
+  let selectedMode = "fundamental_diagram";
+  let sensitivityOverride = false;
+  let activeJobId = null;
   let pollTimer = null;
 
+  function effectiveMode() {
+    return sensitivityOverride ? "parameter_sensitivity" : selectedMode;
+  }
+
   function fmt(val, digits) {
-    if (val === null || val === undefined || !Number.isFinite(val)) {
-      return "N/A";
-    }
+    if (val === null || val === undefined || !Number.isFinite(val)) return "N/A";
     return Number(val).toFixed(digits);
   }
 
   function fmtSci(val) {
-    if (val === null || val === undefined || !Number.isFinite(val)) {
-      return "N/A";
-    }
+    if (val === null || val === undefined || !Number.isFinite(val)) return "N/A";
     return Number(val).toExponential(2);
   }
 
   function fmtPct(val, digits) {
-    if (val === null || val === undefined || !Number.isFinite(val)) {
-      return "N/A";
-    }
+    if (val === null || val === undefined || !Number.isFinite(val)) return "N/A";
     return `${(Number(val) * 100).toFixed(digits)}%`;
   }
 
-  function showError(bannerId, msg) {
-    const el = document.getElementById(bannerId);
+  function showError(msg) {
+    const el = document.getElementById("analysis-error");
     if (!msg) {
       el.textContent = "";
       el.classList.add("is-hidden");
@@ -59,22 +81,51 @@ window.TrafficExperiments = (function () {
     }
   }
 
-  function setExpStatus(statusText, cssClass) {
-    const pill = document.getElementById("exp-status-pill");
-    pill.textContent = statusText;
-    pill.className = `status-pill ${cssClass}`;
+  function syncModePanels() {
+    const mode = effectiveMode();
+    document.getElementById("analysis-summary").textContent = DESCRIPTIONS[mode] || "";
+
+    document.querySelectorAll(".choice-btn").forEach((btn) => {
+      btn.classList.toggle("is-active", !sensitivityOverride && btn.dataset.analysis === selectedMode);
+    });
+
+    document.querySelectorAll(".adv-subpanel").forEach((panel) => {
+      panel.classList.toggle("is-hidden", panel.id !== `adv-panel-${mode}`);
+    });
+
+    const isVerif = mode === "verification";
+    document.getElementById("wrap-exp-runs").classList.toggle("is-hidden", isVerif);
+    document.getElementById("wrap-exp-seed").classList.toggle("is-hidden", isVerif);
   }
 
-  function buildExperimentPayload() {
+  function buildPayload() {
+    const mode = effectiveMode();
+    const warmup = document.getElementById("exp-warmup").value;
+    const steps = document.getElementById("exp-steps").value;
+
+    if (mode === "verification") {
+      const roadLength = Number(document.getElementById("verif-L").value);
+      const userWarmup = Number(warmup);
+      // Ensure adequate deterministic steady-state warm-up (at least 2*L if using default).
+      return {
+        road_length: document.getElementById("verif-L").value,
+        max_speed: document.getElementById("verif-vmax").value,
+        warmup_steps: Math.max(userWarmup, 2 * roadLength),
+        steps,
+        initial_layout: document.getElementById("verif-layout").value,
+        seed: document.getElementById("verif-seed").value.trim(),
+      };
+    }
+
     const base = {
-      experiment_type: activeExpType,
-      warmup_steps: document.getElementById("exp-warmup").value,
-      steps: document.getElementById("exp-steps").value,
+      experiment_type: mode,
+      warmup_steps: warmup,
+      steps,
       num_runs: document.getElementById("exp-runs").value,
       seed: document.getElementById("exp-seed").value.trim(),
     };
 
-    if (activeExpType === "fundamental_diagram") {
+    if (mode === "fundamental_diagram") {
       return {
         ...base,
         road_length: document.getElementById("expA-L").value,
@@ -86,7 +137,7 @@ window.TrafficExperiments = (function () {
       };
     }
 
-    if (activeExpType === "slow_vehicle_impact") {
+    if (mode === "slow_vehicle_impact") {
       return {
         ...base,
         road_length: document.getElementById("expB-L").value,
@@ -106,87 +157,146 @@ window.TrafficExperiments = (function () {
       density: document.getElementById("expC-density").value,
       max_speed: document.getElementById("expC-vmax").value,
       slowdown_prob: document.getElementById("expC-p").value,
-      slow_fraction: document.getElementById("expC-slow-frac").value,
-      slow_max_speed: document.getElementById("expC-slow-vmax").value,
+      slow_fraction: 0.0,
     };
   }
 
-  function renderExperimentResults(job) {
+  function setRunningState(running) {
+    const runBtn = document.getElementById("btn-run-analysis");
+    const cancelBtn = document.getElementById("btn-cancel-analysis");
+    const progBox = document.getElementById("analysis-progress");
+
+    runBtn.disabled = running;
+    runBtn.textContent = running ? "Running…" : "Run Analysis";
+    cancelBtn.classList.toggle("is-hidden", !running || effectiveMode() === "verification");
+    progBox.classList.toggle("is-hidden", !running);
+  }
+
+  function renderCompletedJob(job) {
     const res = job.result;
     if (!res) return;
 
-    document.getElementById("exp-empty-state").classList.add("is-hidden");
-    document.getElementById("exp-output").classList.remove("is-hidden");
+    document.getElementById("analysis-empty").classList.add("is-hidden");
+    document.getElementById("analysis-results").classList.remove("is-hidden");
 
+    const expType = res.experiment_type;
     const jobId = encodeURIComponent(job.job_id);
-    document.getElementById("link-exp-csv").href = `/api/experiments/${jobId}/export.csv`;
-    document.getElementById("link-exp-json").href = `/api/experiments/${jobId}/export.json`;
-    document.getElementById("exp-scientific-note").textContent = res.scientific_note || "";
+    document.getElementById("results-heading").textContent = RESULT_HEADINGS[expType] || "Results";
+    document.getElementById("results-note").textContent =
+      res.scientific_note ||
+      (expType === "verification"
+        ? `Deterministic check (L=${res.config.road_length}, v_max=${res.config.max_speed}, p=0).`
+        : "");
 
-    // Render Matplotlib PNG cards
-    const plotsGrid = document.getElementById("exp-plots-grid");
-    plotsGrid.innerHTML = "";
-    const cacheBust = Date.now();
-    (res.plots || []).forEach((plotName) => {
-      const card = document.createElement("div");
-      card.className = "plot-card";
-      const plotUrl = `/api/experiments/${jobId}/plot/${encodeURIComponent(plotName)}.png?v=${cacheBust}`;
+    document.getElementById("link-export-csv").href = `/api/experiments/${jobId}/export.csv`;
+    document.getElementById("link-export-json").href = `/api/experiments/${jobId}/export.json`;
+
+    // Verification summary strip
+    const verifStrip = document.getElementById("verif-summary");
+    if (expType === "verification") {
+      verifStrip.classList.remove("is-hidden");
+      const badge = document.getElementById("verif-badge");
+      badge.textContent = res.all_passed ? "VERIFIED PASS" : "MISMATCH";
+      badge.classList.toggle("is-fail", !res.all_passed);
+      document.getElementById("verif-rho-c").textContent = fmt(res.critical_density, 4);
+      document.getElementById("verif-j-max").textContent = `${fmt(res.max_theoretical_flow, 4)} veh/step`;
+      document.getElementById("verif-max-err").textContent = fmtSci(res.max_abs_flow_error);
+    } else {
+      verifStrip.classList.add("is-hidden");
+    }
+
+    // Plots
+    const plotsEl = document.getElementById("results-plots");
+    plotsEl.innerHTML = "";
+    const plots = res.plots || [];
+    plotsEl.classList.toggle("single-plot", plots.length === 1);
+    const bust = Date.now();
+
+    plots.forEach((plotName) => {
+      const fig = document.createElement("div");
+      fig.className = "plot-figure";
+      const srcUrl = `/api/experiments/${jobId}/plot/${encodeURIComponent(plotName)}.png?v=${bust}`;
       const dlUrl = `/api/experiments/${jobId}/plot/${encodeURIComponent(plotName)}.png?download=1`;
-      card.innerHTML = `
-        <div class="plot-card-header">
+      fig.innerHTML = `
+        <div class="plot-figure-bar">
           <span>${PLOT_TITLES[plotName] || plotName}</span>
           <a class="btn btn-sm" href="${dlUrl}" download>Export PNG</a>
         </div>
-        <img class="plot-image" src="${plotUrl}" alt="${PLOT_TITLES[plotName] || plotName}">
+        <img src="${srcUrl}" alt="${PLOT_TITLES[plotName] || plotName}">
       `;
-      plotsGrid.appendChild(card);
+      plotsEl.appendChild(fig);
     });
 
-    // Render Numerical Results Table
-    const thead = document.querySelector("#exp-table thead");
-    const tbody = document.querySelector("#exp-table tbody");
+    // Results Table
+    const thead = document.querySelector("#results-table thead");
+    const tbody = document.querySelector("#results-table tbody");
     thead.innerHTML = "";
     tbody.innerHTML = "";
 
     let headers = [];
-    if (res.experiment_type === "fundamental_diagram") {
+    if (expType === "verification") {
+      document.getElementById("table-subtitle").textContent =
+        "Flow in vehicles/step · Speed in cells/step · Tolerance 1.0e-10";
       headers = [
-        "p", "Target ρ", "N", "Actual ρ", "Actual Slow %",
-        "Mean J (veh/step)", "SD J", "SEM J",
-        "Mean v̄ (cells/step)", "SD v̄", "SEM v̄",
+        "Target ρ", "Vehicles", "Actual ρ",
+        "Simulated Flow", "Exact Flow", "|Error|",
+        "Simulated Speed", "Exact Speed", "Result",
       ];
-    } else if (res.experiment_type === "slow_vehicle_impact") {
+    } else if (expType === "fundamental_diagram") {
+      document.getElementById("table-subtitle").textContent =
+        `Mean ± SD & SEM across ${res.config.num_runs} independent runs`;
       headers = [
-        "Target Slow %", "N_slow / N", "Actual Slow %", "Actual ρ",
-        "Mean J (veh/step)", "SD J", "SEM J",
-        "Mean v̄ (cells/step)", "SD v̄", "SEM v̄",
+        "Braking p", "Target ρ", "Vehicles", "Actual ρ",
+        "Mean Flow (veh/step)", "SD", "SEM",
+        "Mean Speed (cells/step)", "SD", "SEM",
+      ];
+    } else if (expType === "slow_vehicle_impact") {
+      document.getElementById("table-subtitle").textContent =
+        `Mean ± SD & SEM across ${res.config.num_runs} independent runs`;
+      headers = [
+        "Target Slow %", "Slow / Total", "Actual Slow %", "Actual ρ",
+        "Mean Flow (veh/step)", "SD", "SEM",
+        "Mean Speed (cells/step)", "SD", "SEM",
       ];
     } else {
+      document.getElementById("table-subtitle").textContent =
+        `Mean ± SD & SEM across ${res.config.num_runs} independent runs`;
       headers = [
-        res.config.sweep_parameter, "N", "Actual ρ", "Actual Slow %",
-        "Mean J (veh/step)", "SD J", "SEM J",
-        "Mean v̄ (cells/step)", "SD v̄", "SEM v̄",
+        res.config.sweep_parameter, "Vehicles", "Actual ρ",
+        "Mean Flow (veh/step)", "SD", "SEM",
+        "Mean Speed (cells/step)", "SD", "SEM",
       ];
     }
 
-    const headRow = document.createElement("tr");
+    const hr = document.createElement("tr");
     headers.forEach((h) => {
       const th = document.createElement("th");
       th.textContent = h;
-      headRow.appendChild(th);
+      hr.appendChild(th);
     });
-    thead.appendChild(headRow);
+    thead.appendChild(hr);
 
     res.rows.forEach((row) => {
       const tr = document.createElement("tr");
       let cells = [];
-      if (res.experiment_type === "fundamental_diagram") {
+      if (expType === "verification") {
+        cells = [
+          fmt(row.target_density, 4),
+          String(row.num_vehicles),
+          fmt(row.actual_density, 4),
+          fmt(row.simulated_flow, 6),
+          fmt(row.theoretical_flow, 6),
+          fmtSci(row.abs_flow_error),
+          fmt(row.simulated_mean_speed, 4),
+          fmt(row.theoretical_mean_speed, 4),
+          row.passed ? "PASS" : "FAIL",
+        ];
+      } else if (expType === "fundamental_diagram") {
         cells = [
           fmt(row.slowdown_prob, 2),
           fmt(row.target_density, 4),
           String(row.num_vehicles),
           fmt(row.actual_density, 4),
-          fmtPct(row.actual_slow_fraction, 1),
           fmt(row.mean_flow, 5),
           fmt(row.flow_std, 5),
           fmt(row.flow_sem, 5),
@@ -194,7 +304,7 @@ window.TrafficExperiments = (function () {
           fmt(row.speed_std, 4),
           fmt(row.speed_sem, 4),
         ];
-      } else if (res.experiment_type === "slow_vehicle_impact") {
+      } else if (expType === "slow_vehicle_impact") {
         cells = [
           fmtPct(row.target_slow_fraction, 1),
           `${row.num_slow_vehicles} / ${row.num_vehicles}`,
@@ -212,7 +322,6 @@ window.TrafficExperiments = (function () {
           String(row.parameter_value),
           String(row.num_vehicles),
           fmt(row.actual_density, 4),
-          fmtPct(row.actual_slow_fraction, 1),
           fmt(row.mean_flow, 5),
           fmt(row.flow_std, 5),
           fmt(row.flow_sem, 5),
@@ -221,15 +330,20 @@ window.TrafficExperiments = (function () {
           fmt(row.speed_sem, 4),
         ];
       }
-      cells.forEach((c) => {
+
+      cells.forEach((val, idx) => {
         const td = document.createElement("td");
-        td.textContent = c;
+        td.textContent = val;
+        if (expType === "verification" && idx === cells.length - 1) {
+          td.style.fontWeight = "700";
+          td.style.color = row.passed ? "#15803d" : "#b91c1c";
+        }
         tr.appendChild(td);
       });
       tbody.appendChild(tr);
     });
 
-    document.getElementById("exp-config-json").textContent = JSON.stringify(res.config, null, 2);
+    document.getElementById("results-config-json").textContent = JSON.stringify(res.config, null, 2);
   }
 
   function stopPolling() {
@@ -239,172 +353,102 @@ window.TrafficExperiments = (function () {
     }
   }
 
-  async function pollExperiment(jobId) {
-    if (jobId !== currentJobId) return;
+  async function pollJob(jobId) {
+    if (jobId !== activeJobId) return;
     try {
       const job = await API.getExperimentJob(jobId);
-      if (jobId !== currentJobId) return;
+      if (jobId !== activeJobId) return;
 
-      document.getElementById("exp-progress-fill").style.width = `${job.progress_percent}%`;
-      document.getElementById("exp-progress-text").textContent =
-        `${job.current_stage} (${job.completed_units}/${job.total_units} runs, ${job.progress_percent}%)`;
-      document.getElementById("exp-elapsed").textContent =
-        job.elapsed_seconds != null ? `${job.elapsed_seconds.toFixed(2)}s` : "";
+      document.getElementById("analysis-progress-fill").style.width = `${job.progress_percent}%`;
+      document.getElementById("analysis-progress-text").textContent =
+        `${job.current_stage} (${job.completed_units}/${job.total_units})`;
+      document.getElementById("analysis-elapsed").textContent =
+        job.elapsed_seconds != null ? `${job.elapsed_seconds.toFixed(1)}s` : "";
 
       if (job.status === "queued" || job.status === "running") {
-        setExpStatus("Running", "status-loading");
-        pollTimer = setTimeout(() => pollExperiment(jobId), 200);
+        pollTimer = setTimeout(() => pollJob(jobId), 180);
         return;
       }
 
-      document.getElementById("btn-exp-run").disabled = false;
-      document.getElementById("btn-exp-cancel").disabled = true;
-
+      setRunningState(false);
       if (job.status === "completed") {
-        setExpStatus("Completed", "status-completed");
-        renderExperimentResults(job);
+        renderCompletedJob(job);
       } else if (job.status === "cancelled") {
-        setExpStatus("Cancelled", "status-paused");
+        showError("Analysis cancelled.");
       } else {
-        setExpStatus("Failed", "status-error");
-        showError("exp-error-banner", job.error || "Experiment failed.");
+        showError(job.error || "Analysis failed.");
       }
     } catch (err) {
-      document.getElementById("btn-exp-run").disabled = false;
-      document.getElementById("btn-exp-cancel").disabled = true;
-      setExpStatus("Error", "status-error");
-      showError("exp-error-banner", err.message);
+      setRunningState(false);
+      showError(err.message);
     }
   }
 
-  async function handleRunExperiment(event) {
-    event.preventDefault();
-    showError("exp-error-banner", "");
+  async function runAnalysis() {
+    showError("");
     stopPolling();
 
-    const payload = buildExperimentPayload();
-    document.getElementById("btn-exp-run").disabled = true;
-    document.getElementById("btn-exp-cancel").disabled = false;
-    setExpStatus("Starting", "status-loading");
-    document.getElementById("exp-progress-fill").style.width = "0%";
-    document.getElementById("exp-progress-text").textContent = "Submitting experiment to Python engine...";
+    const mode = effectiveMode();
+    const payload = buildPayload();
+    setRunningState(true);
+    document.getElementById("analysis-progress-fill").style.width = "10%";
+    document.getElementById("analysis-progress-text").textContent = "Computing in Python engine…";
+    document.getElementById("analysis-elapsed").textContent = "";
 
     try {
-      const job = await API.startExperiment(payload);
-      currentJobId = job.job_id;
-      pollExperiment(job.job_id);
+      if (mode === "verification") {
+        const job = await API.runVerification(payload);
+        activeJobId = job.job_id;
+        setRunningState(false);
+        renderCompletedJob(job);
+      } else {
+        const job = await API.startExperiment(payload);
+        activeJobId = job.job_id;
+        pollJob(job.job_id);
+      }
     } catch (err) {
-      document.getElementById("btn-exp-run").disabled = false;
-      document.getElementById("btn-exp-cancel").disabled = true;
-      setExpStatus("Error", "status-error");
-      showError("exp-error-banner", err.message);
-      document.getElementById("exp-progress-text").textContent = "Experiment rejected due to invalid parameters or limits.";
+      setRunningState(false);
+      showError(err.message);
     }
   }
 
-  async function handleCancelExperiment() {
-    if (!currentJobId) return;
-    document.getElementById("btn-exp-cancel").disabled = true;
+  async function cancelAnalysis() {
+    if (!activeJobId) return;
+    document.getElementById("btn-cancel-analysis").disabled = true;
     try {
-      await API.cancelExperimentJob(currentJobId);
+      await API.cancelExperimentJob(activeJobId);
     } catch (err) {
-      showError("exp-error-banner", err.message);
-    }
-  }
-
-  async function handleRunVerification(event) {
-    event.preventDefault();
-    showError("verif-error-banner", "");
-    const btn = document.getElementById("btn-verif-run");
-    btn.disabled = true;
-    btn.textContent = "Running Verification...";
-
-    const payload = {
-      road_length: document.getElementById("verif-L").value,
-      max_speed: document.getElementById("verif-vmax").value,
-      warmup_steps: document.getElementById("verif-warmup").value,
-      steps: document.getElementById("verif-steps").value,
-      initial_layout: document.getElementById("verif-layout").value,
-      seed: document.getElementById("verif-seed").value.trim(),
-    };
-
-    try {
-      const job = await API.runVerification(payload);
-      const res = job.result;
-      document.getElementById("verif-empty-state").classList.add("is-hidden");
-      document.getElementById("verif-output").classList.remove("is-hidden");
-
-      const passPill = document.getElementById("verif-pass-pill");
-      passPill.textContent = res.all_passed ? "VERIFIED PASS" : "MISMATCH";
-      passPill.className = `status-pill ${res.all_passed ? "status-completed" : "status-error"}`;
-
-      document.getElementById("verif-rho-c").textContent = fmt(res.critical_density, 4);
-      document.getElementById("verif-j-max").textContent = `${fmt(res.max_theoretical_flow, 4)} veh/step`;
-      document.getElementById("verif-max-err").textContent = fmtSci(res.max_abs_flow_error);
-      document.getElementById("verif-tol").textContent = fmtSci(res.tolerance);
-
-      const jobId = encodeURIComponent(job.job_id);
-      const plotUrl = `/api/experiments/${jobId}/plot/verification_comparison.png?v=${Date.now()}`;
-      document.getElementById("verif-plot-img").src = plotUrl;
-      document.getElementById("link-verif-png").href =
-        `/api/experiments/${jobId}/plot/verification_comparison.png?download=1`;
-      document.getElementById("link-verif-csv").href = `/api/experiments/${jobId}/export.csv`;
-      document.getElementById("link-verif-json").href = `/api/experiments/${jobId}/export.json`;
-
-      const tbody = document.querySelector("#verif-table tbody");
-      tbody.innerHTML = "";
-      res.rows.forEach((row) => {
-        const tr = document.createElement("tr");
-        const cells = [
-          fmt(row.target_density, 4),
-          String(row.num_vehicles),
-          fmt(row.actual_density, 4),
-          fmt(row.simulated_flow, 6),
-          fmt(row.theoretical_flow, 6),
-          fmtSci(row.abs_flow_error),
-          fmt(row.simulated_mean_speed, 4),
-          fmt(row.theoretical_mean_speed, 4),
-          row.passed ? "PASS" : "FAIL",
-        ];
-        cells.forEach((c, idx) => {
-          const td = document.createElement("td");
-          td.textContent = c;
-          if (idx === cells.length - 1) {
-            td.style.fontWeight = "700";
-            td.style.color = row.passed ? "#15803d" : "#b91c1c";
-          }
-          tr.appendChild(td);
-        });
-        tbody.appendChild(tr);
-      });
-    } catch (err) {
-      showError("verif-error-banner", err.message);
+      showError(err.message);
     } finally {
-      btn.disabled = false;
-      btn.textContent = "Run Deterministic Verification";
+      document.getElementById("btn-cancel-analysis").disabled = false;
     }
   }
 
   function init() {
-    document.querySelectorAll(".exp-tab").forEach((btn) => {
+    document.querySelectorAll(".choice-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        activeExpType = btn.dataset.exp;
-        document.querySelectorAll(".exp-tab").forEach((b) => b.classList.toggle("is-active", b === btn));
-        document.querySelectorAll(".exp-fieldset").forEach((fs) => {
-          fs.classList.toggle("is-hidden", fs.id !== `exp-fields-${activeExpType}`);
-        });
-        showError("exp-error-banner", "");
+        selectedMode = btn.dataset.analysis;
+        sensitivityOverride = false;
+        document.getElementById("chk-sensitivity-mode").checked = false;
+        showError("");
+        syncModePanels();
       });
     });
 
-    document.getElementById("expC-param").addEventListener("change", (e) => {
-      const param = e.target.value;
-      document.getElementById("expC-values").value = SWEEP_DEFAULTS[param] || "";
+    document.getElementById("chk-sensitivity-mode").addEventListener("change", (e) => {
+      sensitivityOverride = Boolean(e.target.checked);
+      showError("");
+      syncModePanels();
     });
 
-    document.getElementById("exp-form").addEventListener("submit", handleRunExperiment);
-    document.getElementById("btn-exp-cancel").addEventListener("click", handleCancelExperiment);
-    document.getElementById("verif-form").addEventListener("submit", handleRunVerification);
+    document.getElementById("expC-param").addEventListener("change", (e) => {
+      document.getElementById("expC-values").value = SWEEP_DEFAULTS[e.target.value] || "";
+    });
+
+    document.getElementById("btn-run-analysis").addEventListener("click", runAnalysis);
+    document.getElementById("btn-cancel-analysis").addEventListener("click", cancelAnalysis);
+
+    syncModePanels();
   }
 
   return { init };

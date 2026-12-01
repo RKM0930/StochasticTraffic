@@ -7,10 +7,10 @@ window.TrafficRenderer = (function () {
   "use strict";
 
   const SPEED_COLORS = {
-    stop: "#c81e1e",
+    stop: "#dc2626",
     low: "#d97706",
     mid: "#0284c7",
-    high: "#15803d",
+    high: "#16a34a",
   };
 
   const CLASS_COLORS = {
@@ -41,7 +41,7 @@ window.TrafficRenderer = (function () {
     return { ctx, width: cssWidth, height: cssHeight };
   }
 
-  /* Render circular periodic road and return hit-test targets for hover inspection. */
+  /* Render dominant circular periodic road and return hit-test targets for hover inspection. */
   function renderCircularRing(canvas, state) {
     const { ctx, width, height } = prepareCanvas(canvas);
     ctx.clearRect(0, 0, width, height);
@@ -59,33 +59,33 @@ window.TrafficRenderer = (function () {
     const gaps = snap.gaps || [];
 
     const cx = width / 2;
-    const cy = height / 2;
-    const radius = Math.max(40, Math.min(width, height) * 0.37);
-    const trackWidth = Math.max(16, Math.min(28, radius * 0.24));
+    const cy = height / 2 + 4;
+    const radius = Math.max(56, Math.min(width, height) * 0.40);
+    const trackWidth = Math.max(20, Math.min(34, radius * 0.22));
 
-    // Subtle track roadbed
+    // Clean roadbed ring
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = "#e6ecf2";
+    ctx.strokeStyle = "#eef2f6";
     ctx.lineWidth = trackWidth;
     ctx.stroke();
 
-    // Crisp outer and inner ring edges
+    // Subtle outer and inner edges
     ctx.beginPath();
     ctx.arc(cx, cy, radius + trackWidth / 2, 0, Math.PI * 2);
-    ctx.strokeStyle = "#94a3b8";
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 1.25;
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(cx, cy, radius - trackWidth / 2, 0, Math.PI * 2);
-    ctx.strokeStyle = "#94a3b8";
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 1.25;
     ctx.stroke();
 
-    // Cell boundary ticks around the ring (thin for small L, sampled for very large L)
+    // Cell dividers around the ring
     const tickStep = L <= 120 ? 1 : Math.ceil(L / 120);
-    ctx.strokeStyle = "#cbd5e1";
+    ctx.strokeStyle = "#dce3ec";
     ctx.lineWidth = 0.8;
     for (let c = 0; c < L; c += tickStep) {
       const angle = -Math.PI / 2 + (c / L) * Math.PI * 2;
@@ -97,10 +97,10 @@ window.TrafficRenderer = (function () {
       ctx.stroke();
     }
 
-    // Periodic boundary seam marker at cell 0 (top, 12 o'clock)
+    // Discreet periodic boundary marker at top (cell 0 / L)
     const zeroAngle = -Math.PI / 2;
-    const seamIn = radius - trackWidth / 2 - 5;
-    const seamOut = radius + trackWidth / 2 + 6;
+    const seamIn = radius - trackWidth / 2 - 4;
+    const seamOut = radius + trackWidth / 2 + 5;
     ctx.beginPath();
     ctx.moveTo(cx + seamIn * Math.cos(zeroAngle), cy + seamIn * Math.sin(zeroAngle));
     ctx.lineTo(cx + seamOut * Math.cos(zeroAngle), cy + seamOut * Math.sin(zeroAngle));
@@ -108,21 +108,21 @@ window.TrafficRenderer = (function () {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = "#1d4ed8";
-    ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillStyle = "#64748b";
+    ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
-    ctx.fillText("Cell 0 / L", cx, cy - seamOut - 3);
+    ctx.fillText("Loop start (0)", cx, cy - seamOut - 3);
 
-    // Direction of travel arc arrow (clockwise)
-    const arrowR = radius - trackWidth / 2 - 14;
-    if (arrowR > 22) {
-      const aStart = -Math.PI / 2 + 0.25;
-      const aEnd = -Math.PI / 2 + 0.85;
+    // Subtle clockwise travel arrow inside the ring
+    const arrowR = radius - trackWidth / 2 - 16;
+    if (arrowR > 26) {
+      const aStart = -Math.PI / 2 + 0.22;
+      const aEnd = -Math.PI / 2 + 0.78;
       ctx.beginPath();
       ctx.arc(cx, cy, arrowR, aStart, aEnd);
-      ctx.strokeStyle = "#64748b";
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.4;
       ctx.stroke();
 
       const tipX = cx + arrowR * Math.cos(aEnd);
@@ -130,40 +130,36 @@ window.TrafficRenderer = (function () {
       const tanAngle = aEnd + Math.PI / 2;
       ctx.beginPath();
       ctx.moveTo(tipX, tipY);
-      ctx.lineTo(tipX - 6 * Math.cos(tanAngle - 0.5), tipY - 6 * Math.sin(tanAngle - 0.5));
-      ctx.lineTo(tipX - 6 * Math.cos(tanAngle + 0.5), tipY - 6 * Math.sin(tanAngle + 0.5));
+      ctx.lineTo(tipX - 6.5 * Math.cos(tanAngle - 0.5), tipY - 6.5 * Math.sin(tanAngle - 0.5));
+      ctx.lineTo(tipX - 6.5 * Math.cos(tanAngle + 0.5), tipY - 6.5 * Math.sin(tanAngle + 0.5));
       ctx.closePath();
-      ctx.fillStyle = "#64748b";
+      ctx.fillStyle = "#94a3b8";
       ctx.fill();
     }
 
-    // Center informational summary
+    // Calm center summary
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = "#16202a";
-    ctx.font = "700 16px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillText(`t = ${snap.step}`, cx, cy - 16);
+    ctx.fillStyle = "#111827";
+    ctx.font = "600 18px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText(`Step ${snap.step}`, cx, cy - 10);
 
-    ctx.fillStyle = "#435364";
-    ctx.font = "500 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillText(`N = ${snap.num_vehicles} / ${L}`, cx, cy + 3);
-
-    const rhoStr = `ρ = ${snap.actual_density.toFixed(3)}`;
-    ctx.fillStyle = "#64748b";
-    ctx.font = "500 11px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillText(rhoStr, cx, cy + 20);
+    ctx.fillStyle = "#6b7280";
+    ctx.font = "500 12.5px -apple-system, BlinkMacSystemFont, sans-serif";
+    const roadMeters = Math.round(L * 7.5);
+    ctx.fillText(`${L} cells (${roadMeters} m loop)`, cx, cy + 12);
 
     if (positions.length === 0) {
-      ctx.fillStyle = "#64748b";
-      ctx.font = "600 11.5px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText("Empty road (N = 0)", cx, cy + 40);
+      ctx.fillStyle = "#6b7280";
+      ctx.font = "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText("Empty road", cx, cy + 34);
       return [];
     }
 
-    // Vehicle marker size adapts cleanly to cell arc length
+    // Generous, classroom-legible vehicle markers
     const cellArc = (2 * Math.PI * radius) / L;
-    const carLen = Math.max(4, Math.min(14, cellArc * 0.78));
-    const carThick = Math.max(6, Math.min(12, trackWidth * 0.56));
+    const carLen = Math.max(5, Math.min(18, cellArc * 0.80));
+    const carThick = Math.max(7, Math.min(14, trackWidth * 0.54));
     const hitTargets = [];
 
     for (let i = 0; i < positions.length; i++) {
@@ -182,29 +178,27 @@ window.TrafficRenderer = (function () {
       ctx.fillStyle = colorForSpeed(v);
 
       if (isSlow) {
-        // Slow vehicle: bold dark-bordered square block with "S" when large enough
-        const side = Math.max(7, Math.min(13, Math.max(carLen, carThick)));
+        const side = Math.max(9, Math.min(15, Math.max(carLen, carThick)));
         ctx.fillRect(-side / 2, -side / 2, side, side);
         ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = 2;
         ctx.strokeRect(-side / 2, -side / 2, side, side);
-        if (side >= 10) {
+        if (side >= 11) {
           ctx.fillStyle = "#ffffff";
-          ctx.font = "700 8px -apple-system, BlinkMacSystemFont, sans-serif";
+          ctx.font = "700 8.5px -apple-system, BlinkMacSystemFont, sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText("S", 0, 0.5);
         }
       } else {
-        // Fast vehicle: directional rounded capsule
         const halfL = carLen / 2;
         const halfT = carThick / 2;
-        const r = Math.min(3, halfT * 0.65);
+        const r = Math.min(4, halfT * 0.75);
         ctx.beginPath();
         ctx.roundRect(-halfL, -halfT, carLen, carThick, r);
         ctx.fill();
-        ctx.strokeStyle = "rgba(15, 23, 42, 0.35)";
-        ctx.lineWidth = 0.8;
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+        ctx.lineWidth = 0.85;
         ctx.stroke();
       }
       ctx.restore();
@@ -215,10 +209,10 @@ window.TrafficRenderer = (function () {
         speed: v,
         maxSpeed: maxSpeeds[i],
         gap: gaps[i],
-        vehicleClass: isSlow ? "slow" : "fast",
+        vehicleClass: isSlow ? "Slow vehicle" : "Fast car",
         x: vx,
         y: vy,
-        hitRadius: Math.max(8, carLen * 0.8),
+        hitRadius: Math.max(10, carLen * 0.85),
       });
     }
 
@@ -236,7 +230,7 @@ window.TrafficRenderer = (function () {
 
     const rows = state.space_time;
     const L = state.snapshot.road_length;
-    const padLeft = 40;
+    const padLeft = 44;
     const padRight = 10;
     const padTop = 10;
     const padBottom = 26;
@@ -244,7 +238,6 @@ window.TrafficRenderer = (function () {
     const plotW = Math.max(1, width - padLeft - padRight);
     const plotH = Math.max(1, height - padTop - padBottom);
 
-    // Plot area background
     ctx.fillStyle = "#f8fafc";
     ctx.fillRect(padLeft, padTop, plotW, plotH);
 
@@ -276,46 +269,41 @@ window.TrafficRenderer = (function () {
       }
     }
 
-    // Frame border
     ctx.strokeStyle = "#cbd5e1";
     ctx.lineWidth = 1;
     ctx.strokeRect(padLeft, padTop, plotW, plotH);
 
-    // Axes labels and ticks
-    ctx.fillStyle = "#475569";
-    ctx.font = "500 10px ui-monospace, SFMono-Regular, Menlo, monospace";
-
-    // X-axis ticks (0, L/2, L-1)
+    ctx.fillStyle = "#64748b";
+    ctx.font = "500 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText("0", padLeft, padTop + plotH + 5);
+    ctx.fillText("0", padLeft, padTop + plotH + 6);
     ctx.textAlign = "center";
-    ctx.fillText(`${Math.floor(L / 2)}`, padLeft + plotW / 2, padTop + plotH + 5);
+    ctx.fillText(`${Math.floor(L / 2)}`, padLeft + plotW / 2, padTop + plotH + 6);
     ctx.textAlign = "right";
-    ctx.fillText(`${L - 1}`, padLeft + plotW, padTop + plotH + 5);
+    ctx.fillText(`${L - 1}`, padLeft + plotW, padTop + plotH + 6);
 
-    // Y-axis step labels (oldest visible step at top, newest at bottom)
     const firstStep = rows[0].step;
     const lastStep = rows[rows.length - 1].step;
     ctx.textAlign = "right";
     ctx.textBaseline = "top";
-    ctx.fillText(`t=${firstStep}`, padLeft - 5, padTop);
+    ctx.fillText(`t=${firstStep}`, padLeft - 6, padTop);
     ctx.textBaseline = "bottom";
     const lastY = Math.min(padTop + plotH, padTop + rows.length * rowH);
     if (lastStep !== firstStep) {
-      ctx.fillText(`t=${lastStep}`, padLeft - 5, Math.max(padTop + 14, lastY));
+      ctx.fillText(`t=${lastStep}`, padLeft - 6, Math.max(padTop + 14, lastY));
     }
 
     if (state.snapshot.num_vehicles === 0) {
-      ctx.fillStyle = "#64748b";
-      ctx.font = "600 11.5px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillStyle = "#6b7280";
+      ctx.font = "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("Empty road (no vehicle trajectories)", padLeft + plotW / 2, padTop + plotH / 2);
     }
   }
 
-  /* Render bounded historical line graph (skips null / undefined values honestly). */
+  /* Render bounded historical line graph (skips null / undefined values cleanly). */
   function renderLineChart(canvas, history, field, options) {
     const { ctx, width, height } = prepareCanvas(canvas);
     ctx.clearRect(0, 0, width, height);
@@ -330,12 +318,11 @@ window.TrafficRenderer = (function () {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(padLeft, padTop, plotW, plotH);
 
-    // Subtle horizontal gridlines (0%, 50%, 100%)
     const yMin = options.yMin != null ? options.yMin : 0;
     const yMax = options.yMax != null ? options.yMax : 1;
     const span = Math.max(1e-6, yMax - yMin);
 
-    ctx.strokeStyle = "#e2e8f0";
+    ctx.strokeStyle = "#e5e7eb";
     ctx.lineWidth = 0.8;
     for (let k = 0; k <= 2; k++) {
       const y = padTop + (k / 2) * plotH;
@@ -345,8 +332,7 @@ window.TrafficRenderer = (function () {
       ctx.stroke();
     }
 
-    // Y ticks
-    ctx.fillStyle = "#64748b";
+    ctx.fillStyle = "#6b7280";
     ctx.font = "500 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
@@ -354,16 +340,16 @@ window.TrafficRenderer = (function () {
     ctx.fillText(options.formatTick((yMin + yMax) / 2), padLeft - 4, padTop + plotH / 2);
     ctx.fillText(options.formatTick(yMin), padLeft - 4, padTop + plotH - 2);
 
-    ctx.strokeStyle = "#cbd5e1";
+    ctx.strokeStyle = "#d1d5db";
     ctx.lineWidth = 1;
     ctx.strokeRect(padLeft, padTop, plotW, plotH);
 
     if (!history || history.length === 0) {
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#9ca3af";
       ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("Step or start to record data", padLeft + plotW / 2, padTop + plotH / 2);
+      ctx.fillText("Start simulation to record history", padLeft + plotW / 2, padTop + plotH / 2);
       return;
     }
 
@@ -376,18 +362,18 @@ window.TrafficRenderer = (function () {
     }
 
     if (validPoints.length === 0) {
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#9ca3af";
       ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("Undefined (N/A)", padLeft + plotW / 2, padTop + plotH / 2);
+      ctx.fillText("Not applicable (empty road)", padLeft + plotW / 2, padTop + plotH / 2);
       return;
     }
 
     const denom = Math.max(1, history.length - 1);
     ctx.beginPath();
     ctx.strokeStyle = options.color || "#1d4ed8";
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.7;
     for (let p = 0; p < validPoints.length; p++) {
       const pt = validPoints[p];
       const x = padLeft + (history.length === 1 ? plotW / 2 : (pt.idx / denom) * plotW);
@@ -409,8 +395,7 @@ window.TrafficRenderer = (function () {
       ctx.fill();
     }
 
-    // X step range ticks
-    ctx.fillStyle = "#64748b";
+    ctx.fillStyle = "#6b7280";
     ctx.font = "500 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textBaseline = "top";
     ctx.textAlign = "left";

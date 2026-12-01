@@ -117,28 +117,24 @@ Press `Ctrl+C` in the terminal to stop the server.
 
 ## User Guide
 
-### 1. Live Simulation Tab
-- **Verified Demo Presets:** Click any of the 7 one-click classroom presets (*Light Traffic*, *Moderate Traffic*, *Heavy Congestion*, *Deterministic Traffic*, *Stochastic Stop-and-Go Waves*, *Slow Vehicle Bottleneck*, *Complete Gridlock*) to load a verified seeded scenario immediately.
-- **Simulation Controls:** Use **Start / Resume**, **Pause**, **Step +1**, and **Reset**.
-- **Animation Playback Speed vs. Modeled Speed:** The *Animation Playback Speed* slider (`1–20 steps/s`) adjusts only the browser display cadence and never alters modeled vehicle speeds or physics.
-- **Model Parameters:** Edit road length $L$, target density $\rho$, fast/slow maximum speeds, slow proportion $\alpha$, slowdown probability $p$, initial layout, initial speeds, or random seed. Edits highlight an **Unapplied changes** badge until you click **Apply Parameters & Reinitialize**, safely pausing playback and resetting cleanly at $t = 0$.
-- **Visualizations:**
-  - **Circular Periodic Road:** Displays discrete cells around the periodic ring (`Cell 0 / L` seam marked at top), speed colors (`0` crimson, `1–2` amber, `3–4` cerulean, $\ge 5$ emerald), and distinct vehicle-class shapes (rounded capsule for fast vehicles; dark-bordered `"S"` block for slow vehicles). Hover over any vehicle to inspect its exact Python state.
-  - **Space–Time Diagram:** Shows vehicle trajectories over the last 150 steps (toggleable *By Speed* or *By Class*), revealing backward-propagating phantom jam waves and slow-vehicle platoons.
-- **Real-Time Measurements & Bounded Graphs:** Clearly separates conserved composition, instantaneous step-$t$ metrics, and cumulative session averages across steps $1 \dots t$, displaying `N/A` whenever a metric is mathematically undefined (e.g., mean speed or stopped % when $N = 0$, or instantaneous flow at $t = 0$).
+The browser interface is organized around **two primary pages** plus an optional **About Model** dialog so first-time users can operate the simulation immediately while keeping every scientific tool accessible:
 
-### 2. Experiment Lab Tab
-All experiments execute in a background Python worker thread with live progress feedback, cooperative cancellation, and resource limits sized for an 8 GB RAM laptop (`max 2,500,000` total simulation steps, `max 50` repetitions, `max L = 1000`):
-- **Experiment A — Fundamental Diagram:** Varies density $\rho$ across up to 4 slowdown probabilities $p$, producing Flow–Density and Speed–Density Matplotlib PNG figures with $\pm 1\text{ SEM}$ error bars and full numerical tables.
-- **Experiment B — Slow Vehicle Impact:** Sweeps slow-vehicle proportion from 0% to 100% under controlled density, speed limits, and $p$, plotting Slow Share vs. Mean Flow and Mean Speed.
-- **Experiment C — Parameter Sensitivity:** One-at-a-time sweep of `max_speed`, `slowdown_prob`, or `road_length`.
-- **Exports:** After completion, download publication-quality **PNG** plots, provenance-annotated **CSV** tables, or strict **JSON** files (`NaN` represented as `null`, 64-bit `run_seeds` as decimal strings).
+### 1. Simulation Page
+- **Dominant Circular Road:** Displays vehicles moving around the periodic ring (`Loop start (0)` marked at top) with plain-English speed colors (`Stopped`, `Slow`, `Medium`, `Fast`) and distinct vehicle shapes (rounded capsules for fast cars; dark-bordered `"S"` blocks for slow vehicles). Hover over any vehicle to inspect its speed, class, and headway gap.
+- **Essential Controls:** Simple **Start / Pause** and **Reset** controls, **3 one-click presets** (*Light Traffic*, *Heavy Traffic*, *Slow Vehicle Bottleneck*), and **3 primary sliders** (*Traffic density*, *Random braking*, *Slow vehicles*).
+- **4 Essential Live Measurements:** Displays *Vehicles*, *Average Speed* (`km/h`), *Traffic Flow* (`veh/h`), and *Stopped* (`%`), showing `N/A` whenever a metric is mathematically undefined.
+- **Collapsed Advanced Settings:** Keeps technical parameters (road length, fast/slow maximum speeds, random seed, initial layout, initial speeds, additional scenarios, single-step control, and display-only animation speed) out of the default view without removing any capability.
+- **Expandable Secondary Views:** Open **Space–Time Diagram** (toggleable *Color by Speed* / *Color by Type*) or **Historical Graphs & Detailed Metrics** (rolling 500-step graphs, lattice-unit instantaneous vs. session averages, and guarded analytical reference) whenever needed.
 
-### 3. Model Verification Tab
-Runs deterministic homogeneous ($p = 0$) steady-state simulations across densities including exact critical density $\rho_c = 1 / (v_{\max} + 1)$ and compares numerical flow against exact Equation (6): $J(\rho) = \min(\rho v_{\max}, 1 - \rho)$, displaying a `VERIFIED PASS` badge, maximum absolute error, Matplotlib comparison + residual plot, and CSV/JSON/PNG exports.
+### 2. Analysis Page
+Provides simple one-click access to three scientific analyses using sensible defaults (computed live by the Python engine in a background worker with progress tracking, cancellation, and laptop safety limits):
+- **Density vs. Traffic Flow:** Fundamental diagram & speed–density sweeps across multiple random-braking levels with $\pm 1\text{ SEM}$ error bars.
+- **Slow Vehicles vs. Traffic Flow:** Controlled 0%–100% slow-vehicle proportion sweep showing moving-bottleneck effects.
+- **Mathematical Verification:** Compares deterministic ($p = 0$) steady-state simulations against exact $J(\rho) = \min(\rho v_{\max}, 1 - \rho)$ and reports critical density, max numerical error, `VERIFIED PASS` status, and a residual plot.
+- **Collapsed Advanced Settings & Exports:** Customize warm-up duration, measurement steps, repetitions $R$, base seed, sweep grids, or run a custom **Parameter Sensitivity** sweep (`max_speed`, `slowdown_prob`, `road_length`). Every completed run supports one-click **Export PNG**, **Export CSV**, and **Export JSON**.
 
-### 4. Model Explanation Tab
-Accessible undergraduate reference covering the conceptual model, assumptions (A1–A7 + relaxed A3), variables and units, the four simultaneous update rules, periodic boundaries, homogeneous vs. heterogeneous traffic, slowdown probability $p$, stop-and-go waves, and model limitations.
+### 3. About Model Dialog
+Click **About Model** in the top bar for a concise explanation of the conceptual model, four simultaneous update rules, periodic boundaries, stop-and-go waves, units, limitations, and provisional Nagel–Schreckenberg status.
 
 ---
 
