@@ -435,8 +435,9 @@ def compute_analytical_reference(config: SimulationConfig) -> AnalyticalReferenc
             reference_mean_speed=ref_speed,
             critical_density=rho_c,
             reason=(
-                f"Homogeneous dilute free-flow approximation Eq. (7) for "
-                f"rho = {rho:.4f} < rho_c = {rho_c:.4f} (upper bound for N >= 2)."
+                f"Approximate upper-bound reference (Eq. 7, dilute free-flow limit) for "
+                f"rho = {rho:.4f} < rho_c = {rho_c:.4f}; not an exact result because "
+                f"vehicle interactions can reduce flow even below rho_c."
             ),
         )
 

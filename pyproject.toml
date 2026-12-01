@@ -4,12 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stochastic-traffic"
-version = "0.2.0"
-description = "Nagel-Schreckenberg cellular automaton simulation engine for homogeneous and heterogeneous single-lane stochastic traffic flow."
+version = "0.3.0"
+description = "Nagel-Schreckenberg cellular automaton simulation engine and offline scientific web laboratory."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.26,<3.0",
+    "flask>=3.0,<4.0",
+    "matplotlib>=3.8,<4.0",
 ]
 
 [project.optional-dependencies]

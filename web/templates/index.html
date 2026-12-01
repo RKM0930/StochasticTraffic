@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stochastic Traffic Flow — Nagel–Schreckenberg Simulation Laboratory</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%231d4ed8' stroke-width='4'/%3E%3Ccircle cx='16' cy='4' r='2.5' fill='%23c81e1e'/%3E%3Ccircle cx='28' cy='16' r='2.5' fill='%2315803d'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body>
+  <header class="lab-header">
+    <div class="header-brand">
+      <div class="header-title-row">
+        <h1>Stochastic Traffic Flow Laboratory</h1>
+        <span class="badge badge-neutral" title="All Python computation and UI assets run locally without internet access.">Offline Local Engine</span>
+        <span class="badge badge-provisional" title="Nagel–Schreckenberg is adopted provisionally by the team pending textbook Chapter 14 confirmation.">Provisional NaSch Model</span>
+      </div>
+      <p class="header-subtitle">Nagel–Schreckenberg Single-Lane Cellular Automaton &middot; Homogeneous &amp; Two-Class Heterogeneous Study</p>
+    </div>
+    <nav class="lab-nav" aria-label="Primary sections">
+      <button type="button" class="nav-tab is-active" data-tab="live">Live Simulation</button>
+      <button type="button" class="nav-tab" data-tab="experiments">Experiment Lab</button>
+      <button type="button" class="nav-tab" data-tab="verification">Model Verification</button>
+      <button type="button" class="nav-tab" data-tab="explanation">Model Explanation</button>
+    </nav>
+  </header>
+
+  <main class="lab-main">
+    <!-- ==================== SECTION 1: LIVE SIMULATION ==================== -->
+    <section id="section-live" class="tab-panel is-active" aria-label="Live Simulation">
+      <!-- Preset Bar -->
+      <div class="preset-strip panel">
+        <div class="preset-header">
+          <span class="section-kicker">Verified Demo Presets</span>
+          <span id="preset-description" class="preset-note">Select a preset to load a verified seeded scenario.</span>
+        </div>
+        <div id="preset-buttons" class="preset-buttons" role="group" aria-label="Demo presets"></div>
+      </div>
+
+      <div class="live-layout">
+        <!-- Left Controls Column -->
+        <aside class="controls-column panel">
+          <div class="panel-header">
+            <h2>Simulation Controls</h2>
+            <span id="sim-status-badge" class="status-pill status-ready">Ready</span>
+          </div>
+
+          <div class="playback-actions">
+            <button type="button" id="btn-start" class="btn btn-primary">Start</button>
+            <button type="button" id="btn-pause" class="btn" disabled>Pause</button>
+            <button type="button" id="btn-step" class="btn">Step +1</button>
+            <button type="button" id="btn-reset" class="btn">Reset</button>
+          </div>
+
+          <!-- Display Playback Speed (Strictly separate from modeled vehicle speed) -->
+          <div class="control-block display-cadence-box">
+            <div class="field-label-row">
+              <label for="input-playback-fps" title="Controls how many simulation steps per second are displayed in the browser. Does not change modeled vehicle speeds or rules.">
+                Animation Playback Speed
+              </label>
+              <span id="val-playback-fps" class="mono-val">6 steps/s</span>
+            </div>
+            <input type="range" id="input-playback-fps" min="1" max="20" step="1" value="6">
+            <p class="field-hint">Display rate only &mdash; does not alter modeled vehicle speeds.</p>
+          </div>
+
+          <hr class="divider">
+
+          <form id="sim-config-form" novalidate>
+            <div class="panel-subheader">
+              <h3>Model Parameters</h3>
+              <span id="pending-badge" class="badge badge-warn is-hidden">Unapplied changes</span>
+            </div>
+
+            <div id="sim-error-banner" class="alert alert-error is-hidden" role="alert"></div>
+
+            <div class="field-grid">
+              <div class="field">
+                <label for="input-road-length" title="Number of discrete cells L around the periodic ring (each cell = 7.5 m). Range: 1 to 500.">
+                  Road Length <em>L</em> <span class="unit">(cells)</span>
+                </label>
+                <input type="number" id="input-road-length" min="1" max="500" step="1" value="80" required>
+              </div>
+
+              <div class="field">
+                <label for="input-density" title="Target vehicle density rho = N / L in [0, 1]. Integer vehicle count is N = round(rho * L).">
+                  Target Density <em>&rho;</em> <span class="unit">(veh/cell)</span>
+                </label>
+                <input type="number" id="input-density" min="0" max="1" step="any" value="0.20" required>
+              </div>
+
+              <div class="field">
+                <label for="input-max-speed" title="Maximum speed for fast vehicles (and all vehicles when slow proportion is 0%). 1 cell/step = 27 km/h.">
+                  Fast Max Speed <em>v</em><sub>max,f</sub> <span class="unit">(cells/step)</span>
+                </label>
+                <input type="number" id="input-max-speed" min="1" max="15" step="1" value="5" required>
+              </div>
+
+              <div class="field">
+                <label for="input-slow-max-speed" title="Maximum speed for slow vehicles (1 <= v_max,slow <= v_max,fast).">
+                  Slow Max Speed <em>v</em><sub>max,s</sub> <span class="unit">(cells/step)</span>
+                </label>
+                <input type="number" id="input-slow-max-speed" min="1" max="15" step="1" value="3" required>
+              </div>
+
+              <div class="field">
+                <label for="input-slow-fraction" title="Target proportion of slow vehicles (0% = original homogeneous model; 100% = all slow).">
+                  Slow Proportion <em>&alpha;</em> <span class="unit">(%)</span>
+                </label>
+                <input type="number" id="input-slow-fraction" min="0" max="100" step="any" value="0" required>
+              </div>
+
+              <div class="field">
+                <label for="input-slowdown-prob" title="Independent probability p in [0, 1] that a moving vehicle randomly slows by 1 cell/step.">
+                  Slowdown Prob <em>p</em> <span class="unit">(0&ndash;1)</span>
+                </label>
+                <input type="number" id="input-slowdown-prob" min="0" max="1" step="any" value="0.25" required>
+              </div>
+
+              <div class="field">
+                <label for="input-layout" title="Initial spatial arrangement of vehicles around the ring.">
+                  Initial Layout
+                </label>
+                <select id="input-layout">
+                  <option value="random">Random</option>
+                  <option value="uniform">Uniform</option>
+                  <option value="clustered">Clustered (jam)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="input-speed-mode" title="Initial speed assigned to vehicles at t = 0, always respecting each vehicle's v_max.">
+                  Initial Speeds
+                </label>
+                <select id="input-speed-mode">
+                  <option value="zero">Zero (rest)</option>
+                  <option value="random">Random</option>
+                  <option value="max">Max (v_max)</option>
+                </select>
+              </div>
+
+              <div class="field field-full">
+                <label for="input-seed" title="Non-negative integer seed for reproducible NumPy PCG64 streams (leave blank for unseeded OS entropy). Supports full 64-bit decimal strings.">
+                  Random Seed <span class="unit">(integer, blank = unseeded)</span>
+                </label>
+                <input type="text" id="input-seed" inputmode="numeric" value="202" placeholder="e.g. 42">
+              </div>
+            </div>
+
+            <div class="form-footer">
+              <button type="submit" id="btn-apply" class="btn btn-primary btn-block">Apply Parameters &amp; Reinitialize</button>
+              <p class="field-hint">Structural edits pause playback and reinitialize the Python engine cleanly at <em>t</em> = 0.</p>
+            </div>
+          </form>
+        </aside>
+
+        <!-- Center & Right Analytical Stage -->
+        <div class="stage-column">
+          <!-- Visualizations Row: Circular Ring + Space-Time -->
+          <div class="viz-grid">
+            <div class="panel viz-panel">
+              <div class="panel-header">
+                <h2>Circular Periodic Road</h2>
+                <span id="ring-caption" class="mono-muted">L = 80 cells &middot; Periodic boundary 0 &equiv; L</span>
+              </div>
+              <div class="canvas-wrap ring-wrap">
+                <canvas id="canvas-ring" aria-label="Animated circular road showing vehicles and periodic boundary"></canvas>
+              </div>
+              <div id="vehicle-inspector" class="inspector-bar mono-muted">
+                Hover over a vehicle on the ring to inspect its exact Python state (class, cell, speed, gap).
+              </div>
+            </div>
+
+            <div class="panel viz-panel">
+              <div class="panel-header">
+                <h2>Space&ndash;Time Diagram</h2>
+                <div class="inline-toggle" role="group" aria-label="Space-time coloring">
+                  <button type="button" class="toggle-btn is-active" data-st-mode="speed">By Speed</button>
+                  <button type="button" class="toggle-btn" data-st-mode="class">By Class</button>
+                </div>
+              </div>
+              <div class="canvas-wrap st-wrap">
+                <canvas id="canvas-spacetime" aria-label="Space-time diagram of vehicle trajectories across steps"></canvas>
+              </div>
+              <div class="inspector-bar mono-muted">
+                Horizontal: cell index 0 &rarr; L&minus;1 &middot; Vertical: time step <em>t</em> (newest at bottom; max 150 rows).
+              </div>
+            </div>
+          </div>
+
+          <!-- Legend Strip -->
+          <div class="legend-bar panel">
+            <div class="legend-group">
+              <span class="legend-title">Speed Color:</span>
+              <span class="legend-item"><span class="swatch sw-stop"></span>Stopped (v = 0)</span>
+              <span class="legend-item"><span class="swatch sw-low"></span>Low (v = 1&ndash;2)</span>
+              <span class="legend-item"><span class="swatch sw-mid"></span>Medium (v = 3&ndash;4)</span>
+              <span class="legend-item"><span class="swatch sw-high"></span>High (v &ge; 5)</span>
+            </div>
+            <div class="legend-group">
+              <span class="legend-title">Vehicle Class:</span>
+              <span class="legend-item"><span class="shape-fast"></span>Fast (rounded capsule)</span>
+              <span class="legend-item"><span class="shape-slow">S</span>Slow (bordered block &ldquo;S&rdquo;)</span>
+            </div>
+          </div>
+
+          <!-- Real-Time Measurements Panel -->
+          <div class="panel metrics-panel">
+            <div class="panel-header">
+              <h2>Real-Time Measurements</h2>
+              <span class="mono-muted">Python engine single source of truth &middot; Undefined metrics shown as N/A</span>
+            </div>
+
+            <div class="metrics-sections">
+              <!-- Conserved System State -->
+              <div class="metric-group">
+                <h3>System Composition (Conserved)</h3>
+                <dl class="metric-list">
+                  <div><dt>Time Step (<em>t</em>)</dt><dd id="m-step" class="mono-val">0</dd></div>
+                  <div><dt>Total Vehicles (<em>N</em>)</dt><dd id="m-total-n" class="mono-val">0</dd></div>
+                  <div><dt>Actual Density (<em>&rho;</em>)</dt><dd id="m-actual-rho" class="mono-val">0.0000 veh/cell</dd></div>
+                  <div><dt>Fast / Slow Count</dt><dd id="m-class-counts" class="mono-val">0 / 0</dd></div>
+                  <div><dt>Actual Slow Share</dt><dd id="m-actual-slow" class="mono-val">N/A</dd></div>
+                </dl>
+              </div>
+
+              <!-- Instantaneous Metrics -->
+              <div class="metric-group">
+                <h3>Instantaneous (Current Step <em>t</em>)</h3>
+                <dl class="metric-list">
+                  <div><dt>Mean Speed (<em>v&#772;</em>)</dt><dd id="m-inst-speed" class="mono-val">N/A</dd></div>
+                  <div><dt>Traffic Flow (<em>J</em>)</dt><dd id="m-inst-flow" class="mono-val">N/A</dd></div>
+                  <div><dt>Stopped Vehicles</dt><dd id="m-inst-stopped" class="mono-val">0</dd></div>
+                  <div><dt>Stopped Percentage</dt><dd id="m-inst-stopped-pct" class="mono-val">N/A</dd></div>
+                  <div><dt>Fast / Slow Speed</dt><dd id="m-inst-class-speed" class="mono-val">N/A</dd></div>
+                </dl>
+              </div>
+
+              <!-- Cumulative Session Averages -->
+              <div class="metric-group">
+                <h3>Session Average (<span id="m-avg-steps">0</span> steps)</h3>
+                <dl class="metric-list">
+                  <div><dt>Avg Mean Speed</dt><dd id="m-avg-speed" class="mono-val">N/A</dd></div>
+                  <div><dt>Avg Traffic Flow</dt><dd id="m-avg-flow" class="mono-val">N/A</dd></div>
+                  <div><dt>Avg Stopped Count</dt><dd id="m-avg-stopped" class="mono-val">N/A</dd></div>
+                  <div><dt>Avg Stopped %</dt><dd id="m-avg-stopped-pct" class="mono-val">N/A</dd></div>
+                  <div><dt>Avg Fast / Slow Speed</dt><dd id="m-avg-class-speed" class="mono-val">N/A</dd></div>
+                </dl>
+              </div>
+            </div>
+
+            <div id="live-analytical-note" class="analytical-strip"></div>
+          </div>
+
+          <!-- Bounded Historical Graphs -->
+          <div class="panel charts-panel">
+            <div class="panel-header">
+              <h2>Bounded Historical Time Series</h2>
+              <span class="mono-muted">Rolling window of up to 500 recent steps</span>
+            </div>
+            <div class="spark-grid">
+              <div class="spark-card">
+                <div class="spark-title">Mean Speed <em>v&#772;(t)</em> <span class="unit">(cells/step)</span></div>
+                <canvas id="chart-speed"></canvas>
+              </div>
+              <div class="spark-card">
+                <div class="spark-title">Traffic Flow <em>J(t)</em> <span class="unit">(vehicles/step)</span></div>
+                <canvas id="chart-flow"></canvas>
+              </div>
+              <div class="spark-card">
+                <div class="spark-title">Stopped Vehicles <span class="unit">(% of N)</span></div>
+                <canvas id="chart-stopped"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 2: EXPERIMENT LAB ==================== -->
+    <section id="section-experiments" class="tab-panel" aria-label="Experiment Laboratory">
+      <div class="exp-layout">
+        <aside class="panel exp-controls">
+          <div class="panel-header">
+            <h2>Experiment Configuration</h2>
+          </div>
+
+          <div class="exp-selector" role="tablist" aria-label="Experiment type">
+            <button type="button" class="exp-tab is-active" data-exp="fundamental_diagram">Exp A: Fundamental Diagram</button>
+            <button type="button" class="exp-tab" data-exp="slow_vehicle_impact">Exp B: Slow Vehicle Impact</button>
+            <button type="button" class="exp-tab" data-exp="parameter_sensitivity">Exp C: Sensitivity</button>
+          </div>
+
+          <div id="exp-error-banner" class="alert alert-error is-hidden" role="alert"></div>
+
+          <form id="exp-form" novalidate>
+            <!-- Exp A fields -->
+            <div id="exp-fields-fundamental_diagram" class="exp-fieldset">
+              <p class="field-hint">Varies density &rho; across multiple slowdown probabilities <em>p</em> while holding road length and speed limits constant.</p>
+              <div class="field-grid">
+                <div class="field">
+                  <label for="expA-L">Road Length <em>L</em> (cells)</label>
+                  <input type="number" id="expA-L" min="10" max="1000" value="120">
+                </div>
+                <div class="field">
+                  <label for="expA-vmax">Fast <em>v</em><sub>max</sub> (cells/step)</label>
+                  <input type="number" id="expA-vmax" min="1" max="15" value="5">
+                </div>
+                <div class="field">
+                  <label for="expA-slow-frac">Slow Share <em>&alpha;</em> (0&ndash;1)</label>
+                  <input type="number" id="expA-slow-frac" min="0" max="1" step="any" value="0.0">
+                </div>
+                <div class="field">
+                  <label for="expA-slow-vmax">Slow <em>v</em><sub>max</sub></label>
+                  <input type="number" id="expA-slow-vmax" min="1" max="15" value="3">
+                </div>
+                <div class="field field-full">
+                  <label for="expA-probs">Slowdown Probabilities <em>p</em> (comma-separated, max 4)</label>
+                  <input type="text" id="expA-probs" value="0.0, 0.2, 0.4">
+                </div>
+                <div class="field field-full">
+                  <label for="expA-densities">Target Densities <em>&rho;</em> (comma-separated, 2&ndash;25)</label>
+                  <input type="text" id="expA-densities" value="0.0, 0.05, 0.10, 0.15, 0.20, 0.30, 0.40, 0.55, 0.70, 0.85, 1.0">
+                </div>
+              </div>
+            </div>
+
+            <!-- Exp B fields -->
+            <div id="exp-fields-slow_vehicle_impact" class="exp-fieldset is-hidden">
+              <p class="field-hint">Varies slow-vehicle proportion from 0% to 100% under controlled density, speed limits, and slowdown probability.</p>
+              <div class="field-grid">
+                <div class="field">
+                  <label for="expB-L">Road Length <em>L</em> (cells)</label>
+                  <input type="number" id="expB-L" min="10" max="1000" value="200">
+                </div>
+                <div class="field">
+                  <label for="expB-density">Density <em>&rho;</em> (veh/cell)</label>
+                  <input type="number" id="expB-density" min="0" max="1" step="any" value="0.15">
+                </div>
+                <div class="field">
+                  <label for="expB-vmax">Fast <em>v</em><sub>max</sub></label>
+                  <input type="number" id="expB-vmax" min="1" max="15" value="5">
+                </div>
+                <div class="field">
+                  <label for="expB-slow-vmax">Slow <em>v</em><sub>max</sub></label>
+                  <input type="number" id="expB-slow-vmax" min="1" max="15" value="3">
+                </div>
+                <div class="field field-full">
+                  <label for="expB-p">Slowdown Probability <em>p</em></label>
+                  <input type="number" id="expB-p" min="0" max="1" step="any" value="0.30">
+                </div>
+                <div class="field field-full">
+                  <label for="expB-fractions">Slow Proportions (0&ndash;1, comma-separated)</label>
+                  <input type="text" id="expB-fractions" value="0.0, 0.10, 0.25, 0.50, 0.75, 1.0">
+                </div>
+              </div>
+            </div>
+
+            <!-- Exp C fields -->
+            <div id="exp-fields-parameter_sensitivity" class="exp-fieldset is-hidden">
+              <p class="field-hint">One-at-a-time sensitivity analysis varying maximum speed, slowdown probability, or road length.</p>
+              <div class="field-grid">
+                <div class="field field-full">
+                  <label for="expC-param">Parameter to Vary</label>
+                  <select id="expC-param">
+                    <option value="slowdown_prob">Slowdown Probability (p)</option>
+                    <option value="max_speed">Maximum Fast Speed (v_max)</option>
+                    <option value="road_length">Road Length (L)</option>
+                  </select>
+                </div>
+                <div class="field field-full">
+                  <label for="expC-values">Sweep Values (comma-separated)</label>
+                  <input type="text" id="expC-values" value="0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6">
+                </div>
+                <div class="field">
+                  <label for="expC-L">Baseline <em>L</em></label>
+                  <input type="number" id="expC-L" min="10" max="1000" value="150">
+                </div>
+                <div class="field">
+                  <label for="expC-density">Baseline <em>&rho;</em></label>
+                  <input type="number" id="expC-density" min="0" max="1" step="any" value="0.20">
+                </div>
+                <div class="field">
+                  <label for="expC-vmax">Baseline Fast <em>v</em><sub>max</sub></label>
+                  <input type="number" id="expC-vmax" min="1" max="15" value="5">
+                </div>
+                <div class="field">
+                  <label for="expC-p">Baseline <em>p</em></label>
+                  <input type="number" id="expC-p" min="0" max="1" step="any" value="0.30">
+                </div>
+                <div class="field">
+                  <label for="expC-slow-frac">Slow Share <em>&alpha;</em></label>
+                  <input type="number" id="expC-slow-frac" min="0" max="1" step="any" value="0.0">
+                </div>
+                <div class="field">
+                  <label for="expC-slow-vmax">Slow <em>v</em><sub>max</sub></label>
+                  <input type="number" id="expC-slow-vmax" min="1" max="15" value="3">
+                </div>
+              </div>
+            </div>
+
+            <hr class="divider">
+
+            <h3>Statistical Controls</h3>
+            <div class="field-grid">
+              <div class="field">
+                <label for="exp-warmup">Warm-up <em>T</em><sub>warm</sub></label>
+                <input type="number" id="exp-warmup" min="0" max="5000" value="200">
+              </div>
+              <div class="field">
+                <label for="exp-steps">Measure Steps <em>T</em></label>
+                <input type="number" id="exp-steps" min="10" max="5000" value="300">
+              </div>
+              <div class="field">
+                <label for="exp-runs">Repetitions <em>R</em></label>
+                <input type="number" id="exp-runs" min="1" max="50" value="10">
+              </div>
+              <div class="field">
+                <label for="exp-seed">Base Seed</label>
+                <input type="text" id="exp-seed" inputmode="numeric" value="2026">
+              </div>
+            </div>
+
+            <p class="field-hint">Laptop safety cap: max 2,500,000 total simulation steps, max 50 runs, max L = 1,000.</p>
+
+            <div class="exp-actions">
+              <button type="submit" id="btn-exp-run" class="btn btn-primary">Run Experiment</button>
+              <button type="button" id="btn-exp-cancel" class="btn btn-danger" disabled>Cancel</button>
+            </div>
+          </form>
+        </aside>
+
+        <div class="exp-results-column">
+          <!-- Progress / Status Panel -->
+          <div class="panel exp-status-panel">
+            <div class="panel-header">
+              <h2>Execution Status</h2>
+              <span id="exp-status-pill" class="status-pill status-ready">Idle</span>
+            </div>
+            <div class="progress-track" aria-label="Experiment progress">
+              <div id="exp-progress-fill" class="progress-fill" style="width: 0%;"></div>
+            </div>
+            <div class="progress-meta">
+              <span id="exp-progress-text" class="mono-muted">Configure an experiment and click Run Experiment. Results appear only after Python computation completes.</span>
+              <span id="exp-elapsed" class="mono-muted"></span>
+            </div>
+          </div>
+
+          <!-- Empty state -->
+          <div id="exp-empty-state" class="panel empty-state">
+            <h3>No Experiment Data Computed Yet</h3>
+            <p>Select Experiment A, B, or C on the left and launch a controlled ensemble run. All points, error bars (&plusmn;1 SEM), and tables are computed directly by the Python engine and can be exported to CSV, JSON, and PNG.</p>
+          </div>
+
+          <!-- Results Container (shown strictly after job completes) -->
+          <div id="exp-output" class="is-hidden">
+            <div class="panel">
+              <div class="panel-header">
+                <h2 id="exp-result-title">Experiment Figures</h2>
+                <div class="export-bar">
+                  <a id="link-exp-csv" class="btn btn-sm" href="#" download>Export CSV</a>
+                  <a id="link-exp-json" class="btn btn-sm" href="#" download>Export JSON</a>
+                </div>
+              </div>
+              <p id="exp-scientific-note" class="field-hint"></p>
+              <div id="exp-plots-grid" class="plots-grid"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h2>Numerical Results Table</h2>
+                <span class="mono-muted">Actual realized density &amp; slow proportion &middot; SD (ddof=1) &amp; SEM across R runs</span>
+              </div>
+              <div class="table-scroll">
+                <table id="exp-table" class="data-table">
+                  <thead></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <details class="config-provenance">
+                <summary>Recorded Experimental Configuration (Provenance)</summary>
+                <pre id="exp-config-json" class="code-block"></pre>
+              </details>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 3: MODEL VERIFICATION ==================== -->
+    <section id="section-verification" class="tab-panel" aria-label="Model Verification">
+      <div class="verif-layout">
+        <aside class="panel exp-controls">
+          <div class="panel-header">
+            <h2>Deterministic Verification</h2>
+          </div>
+          <p class="field-hint">Executes homogeneous deterministic (<em>p</em> = 0) steady-state simulations and compares numerical flow against exact Equation (6): <em>J(&rho;) = min(&rho; v<sub>max</sub>, 1 &minus; &rho;)</em>.</p>
+          <div id="verif-error-banner" class="alert alert-error is-hidden" role="alert"></div>
+          <form id="verif-form" novalidate>
+            <div class="field-grid">
+              <div class="field">
+                <label for="verif-L">Road Length <em>L</em></label>
+                <input type="number" id="verif-L" min="10" max="1000" value="120">
+              </div>
+              <div class="field">
+                <label for="verif-vmax">Max Speed <em>v</em><sub>max</sub></label>
+                <input type="number" id="verif-vmax" min="1" max="15" value="5">
+              </div>
+              <div class="field">
+                <label for="verif-warmup">Warm-up Steps</label>
+                <input type="number" id="verif-warmup" min="0" max="5000" value="240">
+              </div>
+              <div class="field">
+                <label for="verif-steps">Measure Steps</label>
+                <input type="number" id="verif-steps" min="10" max="5000" value="100">
+              </div>
+              <div class="field">
+                <label for="verif-layout">Initial Layout</label>
+                <select id="verif-layout">
+                  <option value="random">Random</option>
+                  <option value="uniform">Uniform</option>
+                  <option value="clustered">Clustered (jam)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="verif-seed">Seed</label>
+                <input type="text" id="verif-seed" inputmode="numeric" value="42">
+              </div>
+            </div>
+            <div class="form-footer">
+              <button type="submit" id="btn-verif-run" class="btn btn-primary btn-block">Run Deterministic Verification</button>
+            </div>
+          </form>
+
+          <hr class="divider">
+
+          <div class="info-callout">
+            <h3>Verification vs. Empirical Validation</h3>
+            <p><strong>Computational verification</strong> confirms that the code solves the mathematical model equations correctly (invariants, boundaries, exact deterministic limit).</p>
+            <p><strong>Empirical validation</strong> compares model predictions against real-world highway traffic measurements (e.g., loop-detector datasets). <em>No real-world dataset is included here, so no empirical validation is claimed.</em></p>
+          </div>
+
+          <div class="info-callout">
+            <h3>Analytical Reference Domains</h3>
+            <p><strong>Eq. (6) Exact:</strong> Valid only for homogeneous deterministic (<em>p</em> = 0) steady state using actual discrete density &rho; = <em>N / L</em>.</p>
+            <p><strong>Eq. (7) Dilute Approximation:</strong> <em>J &approx; &rho;(v<sub>max</sub> &minus; p)</em> is strictly an <strong>approximate upper-bound reference</strong> for homogeneous 0 &le; <em>p</em> &lt; 1 at very low density&mdash;not an exact result. Being below &rho;<sub>c</sub> alone does not guarantee negligible vehicle interactions, and Eq. (7) is invalid at <em>p</em> = 1 (non-ergodic freeze).</p>
+            <p><strong>Heterogeneous Traffic:</strong> Homogeneous Eq. (6) and Eq. (7) do not apply to mixed fast/slow populations.</p>
+          </div>
+        </aside>
+
+        <div class="exp-results-column">
+          <div id="verif-empty-state" class="panel empty-state">
+            <h3>Ready for Computational Verification</h3>
+            <p>Click <strong>Run Deterministic Verification</strong> to test steady-state simulation accuracy against <em>J(&rho;) = min(&rho; v<sub>max</sub>, 1 &minus; &rho;)</em> across the full density spectrum including critical density &rho;<sub>c</sub> = 1 / (<em>v</em><sub>max</sub> + 1).</p>
+          </div>
+
+          <div id="verif-output" class="is-hidden">
+            <div class="panel">
+              <div class="panel-header">
+                <h2>Verification Summary</h2>
+                <div class="export-bar">
+                  <span id="verif-pass-pill" class="status-pill status-ready">PASS</span>
+                  <a id="link-verif-png" class="btn btn-sm" href="#" download>Export PNG</a>
+                  <a id="link-verif-csv" class="btn btn-sm" href="#" download>Export CSV</a>
+                  <a id="link-verif-json" class="btn btn-sm" href="#" download>Export JSON</a>
+                </div>
+              </div>
+              <div class="verif-kpi-row">
+                <div class="kpi-item">
+                  <span class="kpi-label">Critical Density &rho;<sub>c</sub></span>
+                  <span id="verif-rho-c" class="kpi-value mono-val">-</span>
+                </div>
+                <div class="kpi-item">
+                  <span class="kpi-label">Peak Exact Flow J<sub>max</sub></span>
+                  <span id="verif-j-max" class="kpi-value mono-val">-</span>
+                </div>
+                <div class="kpi-item">
+                  <span class="kpi-label">Max |J<sub>sim</sub> &minus; J<sub>exact</sub>|</span>
+                  <span id="verif-max-err" class="kpi-value mono-val">-</span>
+                </div>
+                <div class="kpi-item">
+                  <span class="kpi-label">Tolerance</span>
+                  <span id="verif-tol" class="kpi-value mono-val">1.0e-10</span>
+                </div>
+              </div>
+              <div class="verif-plot-wrap">
+                <img id="verif-plot-img" class="plot-image" alt="Deterministic verification plot comparing simulated and exact flow">
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h2>Verification Comparison Table</h2>
+                <span class="mono-muted">Flow in vehicles/step &middot; Mean speed in cells/step</span>
+              </div>
+              <div class="table-scroll">
+                <table id="verif-table" class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Target &rho;</th>
+                      <th>N</th>
+                      <th>Actual &rho;</th>
+                      <th>Sim J</th>
+                      <th>Exact J</th>
+                      <th>|Err J|</th>
+                      <th>Sim v&#772;</th>
+                      <th>Exact v&#772;</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 4: MODEL EXPLANATION ==================== -->
+    <section id="section-explanation" class="tab-panel" aria-label="Model Explanation">
+      <div class="doc-container">
+        <div class="panel doc-notice">
+          <strong>Provisional Model Status:</strong> The Nagel&ndash;Schreckenberg cellular automaton is implemented provisionally as the team&rsquo;s selected traffic model while exact alignment with Gordon &amp; Guilfoos (2017), Chapter 14 (<em>Introduction to Modeling and Simulation with MATLAB and Python</em>) remains academically unresolved. This laboratory represents an <strong>idealized single-lane road without overtaking</strong>.
+        </div>
+
+        <div class="doc-grid">
+          <article class="panel doc-card">
+            <h2>1. Conceptual Model</h2>
+            <p>Traffic is modeled as a one-dimensional discrete cellular automaton on a closed ring of <em>L</em> equal cells. Each cell is either empty or occupied by a single vehicle (length 7.5 m), and time advances in discrete 1-second steps. Individual driver acceleration, safety braking, and stochastic hesitation interact locally to generate collective phenomena: free flow, platooning behind slow vehicles, and spontaneous stop-and-go waves.</p>
+          </article>
+
+          <article class="panel doc-card">
+            <h2>2. Model Assumptions</h2>
+            <ul>
+              <li><strong>(A1)</strong> Single lane, closed periodic ring of <em>L</em> cells, no overtaking, no entries or exits; vehicle count <em>N</em> is conserved.</li>
+              <li><strong>(A2)</strong> Each cell holds at most one vehicle (7.5 m); one time step equals 1 s.</li>
+              <li><strong>(A3, Relaxed in Phase 2)</strong> Baseline model uses identical <em>v</em><sub>max</sub>; heterogeneous extension introduces fast (<em>v</em><sub>max,fast</sub>) and slow (<em>v</em><sub>max,slow</sub>) classes that each vehicle keeps permanently.</li>
+              <li><strong>(A4)</strong> Speeds are integers <em>v<sub>i</sub> &isin; {0, 1, &hellip;, v<sub>max,i</sub>}</em> cells/step.</li>
+              <li><strong>(A5)</strong> All vehicles update strictly in parallel (simultaneously).</li>
+              <li><strong>(A6)</strong> Randomness enters solely via independent slowdown probability <em>p</em> per vehicle per step.</li>
+              <li><strong>(A7)</strong> No traffic signals, hills, intersections, or lane changes.</li>
+            </ul>
+          </article>
+
+          <article class="panel doc-card doc-wide">
+            <h2>3. Variables, Parameters, and Units</h2>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Meaning</th>
+                    <th>Lattice Units</th>
+                    <th>Physical Equivalent (7.5 m, 1 s)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td><em>L</em></td><td>Road length (number of cells)</td><td>cells</td><td>7.5 &times; <em>L</em> m</td></tr>
+                  <tr><td><em>N</em></td><td>Conserved vehicle count = round(&rho;<sub>target</sub> &middot; L)</td><td>vehicles</td><td>vehicles</td></tr>
+                  <tr><td><em>&rho; = N / L</em></td><td>Actual discrete vehicle density</td><td>vehicles/cell</td><td>&approx; 133.33 &rho; veh/km</td></tr>
+                  <tr><td><em>v<sub>max,i</sub></em></td><td>Individual maximum speed (fast or slow class)</td><td>cells/step</td><td>27.0 &times; <em>v<sub>max,i</sub></em> km/h (5 &rarr; 135 km/h; 3 &rarr; 81 km/h)</td></tr>
+                  <tr><td><em>p</em></td><td>Random slowdown probability</td><td>dimensionless (0&ndash;1)</td><td>probability per vehicle per second</td></tr>
+                  <tr><td><em>g<sub>i</sub></em></td><td>Empty cells ahead: (<em>x<sub>(i+1) mod N</sub> &minus; x<sub>i</sub> &minus; 1</em>) mod <em>L</em></td><td>empty cells</td><td>7.5 &times; <em>g<sub>i</sub></em> m headway gap</td></tr>
+                  <tr><td><em>v&#772;</em></td><td>Mean vehicle speed: (1/<em>N</em>) &Sigma; <em>v<sub>i</sub></em> (undefined if <em>N</em> = 0)</td><td>cells/step</td><td>27.0 &times; <em>v&#772;</em>&nbsp;km/h</td></tr>
+                  <tr><td><em>J = &rho; v&#772;</em></td><td>Space-averaged traffic flow: (1/<em>L</em>) &Sigma; <em>v<sub>i</sub></em></td><td><strong>vehicles/step</strong></td><td>3600 &times; <em>J</em> veh/h</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="panel doc-card">
+            <h2>4. Four Simultaneous Update Rules</h2>
+            <p>Using pre-movement positions <em>x(t)</em> to compute all gaps <em>g<sub>i</sub>(t)</em> at once, every vehicle updates simultaneously:</p>
+            <ol class="rule-list">
+              <li><strong>Acceleration:</strong> <code>v_i &larr; min(v_i + 1, v_max,i)</code></li>
+              <li><strong>Collision-Free Braking:</strong> <code>v_i &larr; min(v_i, g_i)</code></li>
+              <li><strong>Stochastic Slowdown:</strong> With probability <em>p</em>, <code>v_i &larr; max(v_i - 1, 0)</code></li>
+              <li><strong>Movement:</strong> <code>x_i &larr; (x_i + v_i) mod L</code></li>
+            </ol>
+            <p>Because <em>0 &le; v<sub>i</sub>(t+1) &le; g<sub>i</sub>(t)</em>, vehicles never collide or overtake, so cyclic spatial ordering around the ring is preserved permanently.</p>
+          </article>
+
+          <article class="panel doc-card">
+            <h2>5. Periodic Boundaries &amp; Conservation</h2>
+            <p>Cell <em>L &minus; 1</em> connects directly back to cell <em>0</em> via modulo arithmetic (<code>% L</code>). Vehicles leaving the end of the road re-enter at cell 0 without altering <em>N</em>, <em>N</em><sub>fast</sub>, or <em>N</em><sub>slow</sub>. The circular Canvas visualization mirrors this topology directly, avoiding artificial boundary sinks or sources.</p>
+          </article>
+
+          <article class="panel doc-card">
+            <h2>6. Homogeneous vs. Heterogeneous Traffic</h2>
+            <p>When slow proportion <em>&alpha;</em> = 0%, all vehicles share <em>v</em><sub>max,fast</sub> (recovering the original homogeneous model bit-for-bit). When 0% &lt; <em>&alpha;</em> &lt; 100% and <em>v</em><sub>max,slow</sub> &lt; <em>v</em><sub>max,fast</sub>, slow vehicles act as <strong>moving bottlenecks</strong>. Because overtaking is prohibited in a single lane, even a modest share of slow vehicles traps faster followers into slow-moving platoons, sharply reducing flow at moderate densities.</p>
+          </article>
+
+          <article class="panel doc-card">
+            <h2>7. Random Slowdown Probability <em>p</em></h2>
+            <p>The parameter <em>p</em> captures imperfect human driving: delayed acceleration, momentary distraction, and over-braking.</p>
+            <ul>
+              <li><strong><em>p</em> = 0 (Deterministic):</strong> No spontaneous jams; homogeneous flow obeys exact <em>J(&rho;) = min(&rho; v<sub>max</sub>, 1 &minus; &rho;)</em> in steady state.</li>
+              <li><strong>0 &lt; <em>p</em> &lt; 1 (Stochastic):</strong> Small random slowdowns trigger upstream braking chains and lower peak capacity.</li>
+              <li><strong><em>p</em> = 1 (Non-ergodic boundary):</strong> Acceleration (+1) and slowdown (&minus;1) cancel deterministically; vehicles starting from rest stay frozen forever.</li>
+            </ul>
+          </article>
+
+          <article class="panel doc-card">
+            <h2>8. Flow, Density, and Stop-and-Go Waves</h2>
+            <p>At low density, vehicles travel near their maximum speed and flow grows roughly linearly with density. Beyond critical density, shorter gaps amplify small random slowdowns into compressed clusters of stopped cars (<code>v = 0</code>). Even with no road obstacle, these <strong>phantom traffic jams</strong> propagate <em>backward</em> around the ring while individual vehicles move forward through them&mdash;appearing as diagonal crimson bands sloping backward in the Space&ndash;Time diagram.</p>
+          </article>
+
+          <article class="panel doc-card">
+            <h2>9. Model Limitations</h2>
+            <ul>
+              <li><strong>Single lane, no overtaking:</strong> Real multi-lane highways allow faster vehicles to pass slower trucks, moderating moving-bottleneck flow loss.</li>
+              <li><strong>Uniform vehicle length &amp; braking noise:</strong> Fast and slow classes share identical 7.5 m cell length and randomization parameter <em>p</em>.</li>
+              <li><strong>Discrete time &amp; space:</strong> 1 s / 7.5 m granularity approximates continuous acceleration and reaction dynamics coarsely.</li>
+              <li><strong>No empirical validation:</strong> Verified mathematically against exact invariants and analytical limits, not calibrated or validated against real highway detector data.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='js/api.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/canvas_renderer.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/experiments.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
