@@ -1,7 +1,8 @@
-# Phase 1 dependencies (core simulation engine and automated tests)
-numpy>=1.26
-pytest>=8.0
+# Phase 1-2 direct dependencies (compatible bounds for Python 3.10+ on macOS ARM64 & Linux).
+# For exact reproducible installation matching the tested environment, see requirements-lock.txt.
+numpy>=1.26,<3.0
+pytest>=8.0,<10.0
 
-# Planned Phase 2 dependencies (UI and plotting - intentionally deferred):
+# Planned Phase 3 dependencies (offline browser UI and plotting - intentionally deferred):
 # flask
 # matplotlib
