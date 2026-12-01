@@ -1,0 +1,10 @@
+# Exact pinned dependency versions verified in the Phase 1 & Phase 2 test environment:
+#   OS/Arch : macOS ARM64 (darwin arm64)
+#   Python  : 3.12.16 (CPython)
+#   Install : pip install -r requirements-lock.txt
+iniconfig==2.3.1
+numpy==2.5.5
+packaging==26.4
+pluggy==2.21.0
+pygments==2.21.0
+pytest==9.2.0
