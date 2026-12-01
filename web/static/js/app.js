@@ -1,6 +1,6 @@
-/* Main application controller for the StochasticTraffic Scientific Laboratory.
- * Coordinates navigation, live simulation controls, race-free sequential stepping,
- * preset loading, parameter validation, and Canvas redraws.
+/* Minimal Classroom UI Controller for Traffic Flow Simulator (Phase 3.1).
+ * Delegates all simulation physics strictly to the Python Flask backend while
+ * enforcing race-free sequential stepping, revision checks, and immediate slider usability.
  */
 
 (function () {
@@ -11,7 +11,6 @@
 
   let currentState = null;
   let currentRevision = 0;
-  let presetsById = {};
   let ringHitTargets = [];
   let spaceTimeMode = "speed";
   let playbackFps = 6;
@@ -19,201 +18,182 @@
   let isStepInFlight = false;
   let playTimerId = null;
   let activeAbortController = null;
-  let hasUnappliedChanges = false;
 
   function fmt(val, digits) {
-    if (val === null || val === undefined || !Number.isFinite(val)) {
-      return "N/A";
-    }
+    if (val === null || val === undefined || !Number.isFinite(val)) return "N/A";
     return Number(val).toFixed(digits);
   }
 
-  function fmtPct(val, digits) {
-    if (val === null || val === undefined || !Number.isFinite(val)) {
-      return "N/A";
-    }
-    return `${Number(val).toFixed(digits)}%`;
-  }
-
-  function setSimStatus(label, cssClass) {
-    const pill = document.getElementById("sim-status-badge");
-    pill.textContent = label;
-    pill.className = `status-pill ${cssClass}`;
-  }
-
-  function showSimError(msg) {
-    const banner = document.getElementById("sim-error-banner");
+  function showError(msg) {
+    const el = document.getElementById("sim-error");
     if (!msg) {
-      banner.textContent = "";
-      banner.classList.add("is-hidden");
+      el.textContent = "";
+      el.classList.add("is-hidden");
     } else {
-      banner.textContent = msg;
-      banner.classList.remove("is-hidden");
+      el.textContent = msg;
+      el.classList.remove("is-hidden");
     }
   }
 
-  function setPendingChanges(flag) {
-    hasUnappliedChanges = flag;
-    document.getElementById("pending-badge").classList.toggle("is-hidden", !flag);
+  function updatePlayButton() {
+    const btn = document.getElementById("btn-toggle-play");
+    const stepBtn = document.getElementById("btn-step-one");
+    const step = currentState && currentState.snapshot ? currentState.snapshot.step : 0;
+
+    if (isPlaying) {
+      btn.textContent = "Pause";
+    } else {
+      btn.textContent = step > 0 ? "Resume" : "Start";
+    }
+    stepBtn.disabled = isPlaying;
   }
 
-  function syncFormFromConfig(cfg) {
-    document.getElementById("input-road-length").value = cfg.road_length;
-    document.getElementById("input-density").value = Number(cfg.density.toFixed(4));
-    document.getElementById("input-max-speed").value = cfg.fast_max_speed;
-    document.getElementById("input-slow-max-speed").value = cfg.slow_max_speed;
-    document.getElementById("input-slow-fraction").value = Math.round(cfg.slow_fraction * 100);
-    document.getElementById("input-slowdown-prob").value = Number(cfg.slowdown_prob.toFixed(4));
-    document.getElementById("input-layout").value = cfg.initial_layout;
-    document.getElementById("input-speed-mode").value = cfg.initial_speed_mode;
-    document.getElementById("input-seed").value = cfg.seed_str !== null && cfg.seed_str !== undefined ? cfg.seed_str : "";
-    setPendingChanges(false);
+  function syncControlsFromConfig(cfg) {
+    const densityPct = Math.round(cfg.density * 100);
+    const brakingPct = Math.round(cfg.slowdown_prob * 100);
+    const slowPct = Math.round(cfg.slow_fraction * 100);
+
+    document.getElementById("slider-density").value = String(densityPct);
+    document.getElementById("label-density").textContent = `${densityPct}%`;
+
+    document.getElementById("slider-braking").value = String(brakingPct);
+    document.getElementById("label-braking").textContent = `${brakingPct}%`;
+
+    document.getElementById("slider-slow").value = String(slowPct);
+    document.getElementById("label-slow").textContent = `${slowPct}%`;
+
+    // Sync Advanced Settings fields
+    document.getElementById("adv-road-length").value = cfg.road_length;
+    document.getElementById("adv-fast-vmax").value = cfg.fast_max_speed;
+    document.getElementById("adv-slow-vmax").value = cfg.slow_max_speed;
+    document.getElementById("adv-layout").value = cfg.initial_layout;
+    document.getElementById("adv-speed-mode").value = cfg.initial_speed_mode;
+    document.getElementById("adv-seed").value =
+      cfg.seed_str !== null && cfg.seed_str !== undefined ? cfg.seed_str : "";
   }
 
-  function highlightActivePreset(presetId) {
-    document.querySelectorAll(".preset-btn").forEach((btn) => {
+  function highlightPreset(presetId) {
+    document.querySelectorAll(".preset-chip").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.presetId === presetId);
     });
-    const descEl = document.getElementById("preset-description");
-    if (presetId && presetsById[presetId]) {
-      const p = presetsById[presetId];
-      descEl.textContent = `${p.summary} ${p.phenomenon_note}`;
-    } else {
-      descEl.textContent = "Custom parameter configuration active.";
-    }
+    const moreSelect = document.getElementById("adv-more-presets");
+    const extraIds = ["moderate_traffic", "deterministic", "stop_and_go_waves", "complete_gridlock"];
+    moreSelect.value = extraIds.includes(presetId) ? presetId : "";
   }
 
-  function updatePlaybackButtons() {
-    const btnStart = document.getElementById("btn-start");
-    const btnPause = document.getElementById("btn-pause");
-    const btnStep = document.getElementById("btn-step");
-    const stepCount = currentState && currentState.snapshot ? currentState.snapshot.step : 0;
-
-    btnStart.disabled = isPlaying;
-    btnStart.textContent = !isPlaying && stepCount > 0 ? "Resume" : "Start";
-    btnPause.disabled = !isPlaying;
-    btnStep.disabled = isPlaying;
-  }
-
-  function renderMetrics(state) {
+  function renderReadouts(state) {
     const snap = state.snapshot;
     const inst = state.instantaneous;
     const avg = state.averaged;
-    const cfg = state.config;
     const ref = state.analytical_reference;
 
-    // Conserved composition
-    document.getElementById("m-step").textContent = String(snap.step);
-    document.getElementById("m-total-n").textContent = `${snap.num_vehicles} / ${snap.road_length}`;
-    document.getElementById("m-actual-rho").textContent = `${fmt(snap.actual_density, 4)} veh/cell`;
-    document.getElementById("m-class-counts").textContent =
-      `${snap.num_fast_vehicles} fast / ${snap.num_slow_vehicles} slow`;
-    document.getElementById("m-actual-slow").textContent =
-      snap.actual_slow_fraction === null ? "N/A" : `${(snap.actual_slow_fraction * 100).toFixed(1)}%`;
-
-    // Instantaneous step metrics
-    document.getElementById("m-inst-speed").textContent =
-      inst.mean_speed === null
+    // 4 Essential Live Measurements (plain-English physical units; N/A when undefined)
+    document.getElementById("kpi-vehicles").textContent = String(snap.num_vehicles);
+    document.getElementById("kpi-speed").textContent =
+      inst.mean_speed_kmh === null ? "N/A" : `${fmt(inst.mean_speed_kmh, 1)} km/h`;
+    document.getElementById("kpi-flow").textContent =
+      inst.flow_veh_per_hour === null
         ? "N/A"
-        : `${fmt(inst.mean_speed, 3)} cells/step (${fmt(inst.mean_speed_kmh, 1)} km/h)`;
-    document.getElementById("m-inst-flow").textContent =
-      inst.flow === null
-        ? "N/A (at t=0)"
-        : `${fmt(inst.flow, 4)} veh/step (${fmt(inst.flow_veh_per_hour, 0)} veh/h)`;
-    document.getElementById("m-inst-stopped").textContent = String(inst.stopped_vehicles);
-    document.getElementById("m-inst-stopped-pct").textContent = fmtPct(inst.stopped_percent, 1);
-    document.getElementById("m-inst-class-speed").textContent =
-      `${fmt(inst.fast_mean_speed, 2)} / ${fmt(inst.slow_mean_speed, 2)}`;
+        : `${Math.round(inst.flow_veh_per_hour).toLocaleString()} veh/h`;
+    document.getElementById("kpi-stopped").textContent =
+      inst.stopped_percent === null ? "N/A" : `${fmt(inst.stopped_percent, 1)}%`;
 
-    // Cumulative session averages
-    document.getElementById("m-avg-steps").textContent = String(avg.steps_averaged);
-    document.getElementById("m-avg-speed").textContent =
+    // Secondary Detailed Metrics (inside collapsible Historical Graphs & Detailed Metrics)
+    document.getElementById("d-step").textContent = String(snap.step);
+    document.getElementById("d-rho").textContent = `${fmt(snap.actual_density, 4)} veh/cell`;
+    document.getElementById("d-classes").textContent =
+      `${snap.num_fast_vehicles} fast / ${snap.num_slow_vehicles} slow`;
+    document.getElementById("d-slow-share").textContent =
+      snap.actual_slow_fraction === null
+        ? "N/A"
+        : `${(snap.actual_slow_fraction * 100).toFixed(1)}%`;
+    document.getElementById("d-inst-speed").textContent =
+      inst.mean_speed === null ? "N/A" : `${fmt(inst.mean_speed, 3)} cells/step`;
+    document.getElementById("d-inst-flow").textContent =
+      inst.flow === null ? "N/A (at t=0)" : `${fmt(inst.flow, 4)} veh/step`;
+
+    document.getElementById("d-avg-steps").textContent = String(avg.steps_averaged);
+    document.getElementById("d-avg-speed").textContent =
       avg.mean_speed === null
         ? "N/A"
         : `${fmt(avg.mean_speed, 3)} cells/step (${fmt(avg.mean_speed_kmh, 1)} km/h)`;
-    document.getElementById("m-avg-flow").textContent =
+    document.getElementById("d-avg-flow").textContent =
       avg.mean_flow === null
         ? "N/A"
-        : `${fmt(avg.mean_flow, 4)} veh/step (${fmt(avg.mean_flow_veh_per_hour, 0)} veh/h)`;
-    document.getElementById("m-avg-stopped").textContent = fmt(avg.mean_stopped_vehicles, 2);
-    document.getElementById("m-avg-stopped-pct").textContent = fmtPct(avg.mean_stopped_percent, 1);
-    document.getElementById("m-avg-class-speed").textContent =
-      `${fmt(avg.fast_mean_speed, 2)} / ${fmt(avg.slow_mean_speed, 2)}`;
+        : `${fmt(avg.mean_flow, 4)} veh/step (${Math.round(avg.mean_flow_veh_per_hour).toLocaleString()} veh/h)`;
+    document.getElementById("d-avg-stopped").textContent =
+      avg.mean_stopped_percent === null
+        ? "N/A"
+        : `${fmt(avg.mean_stopped_vehicles, 2)} (${fmt(avg.mean_stopped_percent, 1)}%)`;
+    document.getElementById("d-avg-class-speed").textContent =
+      `${fmt(avg.fast_mean_speed, 2)} / ${fmt(avg.slow_mean_speed, 2)} cells/step`;
 
-    // Ring caption & analytical reference strip
-    document.getElementById("ring-caption").textContent =
-      `L = ${cfg.road_length} cells (${(cfg.road_length * 7.5).toFixed(0)} m) · v_max = ${cfg.fast_max_speed}` +
-      (cfg.num_slow_vehicles > 0 ? ` / ${cfg.slow_max_speed}` : "") +
-      ` · p = ${cfg.slowdown_prob.toFixed(2)}`;
-
-    const noteEl = document.getElementById("live-analytical-note");
     if (ref.applicable) {
-      const label =
+      const tag =
         ref.formula === "deterministic_exact_eq6"
-          ? "Exact Homogeneous Deterministic Reference (Eq. 6)"
-          : "Dilute Free-Flow Approximate Upper Bound (Eq. 7 — not exact)";
-      noteEl.innerHTML =
-        `<strong>${label}:</strong> ` +
-        `J = <span class="mono-val">${fmt(ref.reference_flow, 4)} veh/step</span>, ` +
-        `&rho;<sub>c</sub> = <span class="mono-val">${fmt(ref.critical_density, 4)}</span>. ${ref.reason}`;
+          ? `Exact J = ${fmt(ref.reference_flow, 4)} veh/step`
+          : `Approx. upper bound J ≈ ${fmt(ref.reference_flow, 4)} veh/step (not exact)`;
+      document.getElementById("d-analytical").textContent = tag;
     } else {
-      noteEl.innerHTML = `<strong>Analytical Reference:</strong> N/A &mdash; ${ref.reason}`;
+      document.getElementById("d-analytical").textContent = `N/A (${ref.reason})`;
     }
   }
 
-  function renderAllCanvases() {
+  function renderCanvases() {
     if (!currentState) return;
-    const liveSection = document.getElementById("section-live");
-    if (!liveSection.classList.contains("is-active")) return;
+    if (!document.getElementById("page-simulation").classList.contains("is-active")) return;
 
     ringHitTargets = Renderer.renderCircularRing(
       document.getElementById("canvas-ring"),
       currentState
     );
-    Renderer.renderSpaceTimeDiagram(
-      document.getElementById("canvas-spacetime"),
-      currentState,
-      spaceTimeMode
-    );
 
-    const maxSpeed = Math.max(1, currentState.config.fast_max_speed);
-    const history = currentState.history || [];
+    if (document.getElementById("details-spacetime").open) {
+      Renderer.renderSpaceTimeDiagram(
+        document.getElementById("canvas-spacetime"),
+        currentState,
+        spaceTimeMode
+      );
+    }
 
-    Renderer.renderLineChart(document.getElementById("chart-speed"), history, "mean_speed", {
-      yMin: 0,
-      yMax: maxSpeed,
-      color: "#0284c7",
-      formatTick: (v) => v.toFixed(1),
-    });
+    if (document.getElementById("details-history").open) {
+      const maxSpeed = Math.max(1, currentState.config.fast_max_speed);
+      const history = currentState.history || [];
 
-    Renderer.renderLineChart(document.getElementById("chart-flow"), history, "flow", {
-      yMin: 0,
-      yMax: 1.0,
-      color: "#1d4ed8",
-      formatTick: (v) => v.toFixed(2),
-    });
-
-    Renderer.renderLineChart(document.getElementById("chart-stopped"), history, "stopped_percent", {
-      yMin: 0,
-      yMax: 100,
-      color: "#c81e1e",
-      formatTick: (v) => `${Math.round(v)}%`,
-    });
+      Renderer.renderLineChart(document.getElementById("chart-speed"), history, "mean_speed", {
+        yMin: 0,
+        yMax: maxSpeed,
+        color: "#0284c7",
+        formatTick: (v) => v.toFixed(1),
+      });
+      Renderer.renderLineChart(document.getElementById("chart-flow"), history, "flow", {
+        yMin: 0,
+        yMax: 1.0,
+        color: "#1d4ed8",
+        formatTick: (v) => v.toFixed(2),
+      });
+      Renderer.renderLineChart(document.getElementById("chart-stopped"), history, "stopped_percent", {
+        yMin: 0,
+        yMax: 100,
+        color: "#dc2626",
+        formatTick: (v) => `${Math.round(v)}%`,
+      });
+    }
   }
 
-  function applyState(state, syncForm) {
+  function applyState(state, syncInputs) {
     currentState = state;
     currentRevision = state.revision;
-    if (syncForm) {
-      syncFormFromConfig(state.config);
+    if (syncInputs) {
+      syncControlsFromConfig(state.config);
     }
-    highlightActivePreset(state.preset_id);
-    renderMetrics(state);
-    renderAllCanvases();
-    updatePlaybackButtons();
+    highlightPreset(state.preset_id);
+    renderReadouts(state);
+    renderCanvases();
+    updatePlayButton();
   }
 
-  function stopPlayback(newStatusLabel, newStatusClass) {
+  function stopPlayback() {
     isPlaying = false;
     if (playTimerId !== null) {
       clearTimeout(playTimerId);
@@ -224,13 +204,10 @@
       activeAbortController = null;
     }
     isStepInFlight = false;
-    if (newStatusLabel) {
-      setSimStatus(newStatusLabel, newStatusClass);
-    }
-    updatePlaybackButtons();
+    updatePlayButton();
   }
 
-  async function executeSingleStep(isFromLoop) {
+  async function executeStep(loop) {
     if (isStepInFlight || !currentState) return;
     isStepInFlight = true;
     const expectedRev = currentRevision;
@@ -239,21 +216,13 @@
 
     try {
       const state = await API.stepSimulation(1, expectedRev, controller.signal);
-      // Drop stale responses if a reset/reinit happened while in flight.
-      if (state.revision !== currentRevision) {
-        return;
-      }
+      if (state.revision !== currentRevision) return;
       applyState(state, false);
-      showSimError("");
+      showError("");
     } catch (err) {
-      if (err.name === "AbortError") {
-        return;
-      }
-      if (err.code === "stale_revision") {
-        return;
-      }
-      stopPlayback("Error", "status-error");
-      showSimError(err.message);
+      if (err.name === "AbortError" || err.code === "stale_revision") return;
+      stopPlayback();
+      showError(err.message);
       return;
     } finally {
       isStepInFlight = false;
@@ -262,112 +231,110 @@
       }
     }
 
-    if (isFromLoop && isPlaying) {
+    if (loop && isPlaying) {
       const delayMs = Math.max(40, Math.round(1000 / playbackFps));
-      playTimerId = setTimeout(() => executeSingleStep(true), delayMs);
+      playTimerId = setTimeout(() => executeStep(true), delayMs);
     }
   }
 
   function startPlayback() {
     if (isPlaying) return;
-    showSimError("");
+    showError("");
     isPlaying = true;
-    setSimStatus("Running", "status-running");
-    updatePlaybackButtons();
-    executeSingleStep(true);
+    updatePlayButton();
+    executeStep(true);
   }
 
-  function pausePlayback() {
-    if (!isPlaying) return;
-    stopPlayback("Paused", "status-paused");
-  }
-
-  function readAndValidateForm() {
-    const roadLength = Number(document.getElementById("input-road-length").value);
-    const density = Number(document.getElementById("input-density").value);
-    const maxSpeed = Number(document.getElementById("input-max-speed").value);
-    const slowMaxSpeed = Number(document.getElementById("input-slow-max-speed").value);
-    const slowPct = Number(document.getElementById("input-slow-fraction").value);
-    const slowdownProb = Number(document.getElementById("input-slowdown-prob").value);
-    const seedStr = document.getElementById("input-seed").value.trim();
+  function readPayloadFromControls() {
+    const roadLength = Number(document.getElementById("adv-road-length").value);
+    const fastVmax = Number(document.getElementById("adv-fast-vmax").value);
+    const slowVmax = Number(document.getElementById("adv-slow-vmax").value);
+    const seedStr = document.getElementById("adv-seed").value.trim();
 
     if (!Number.isInteger(roadLength) || roadLength < 1 || roadLength > 500) {
-      throw new Error("Road length must be an integer between 1 and 500 cells.");
+      throw new Error("Road length must be an integer between 1 and 500.");
     }
-    if (!Number.isFinite(density) || density < 0 || density > 1) {
-      throw new Error("Target density must be between 0.0 and 1.0.");
+    if (!Number.isInteger(fastVmax) || fastVmax < 1 || fastVmax > 15) {
+      throw new Error("Fast max speed must be an integer between 1 and 15.");
     }
-    if (!Number.isInteger(maxSpeed) || maxSpeed < 1 || maxSpeed > 15) {
-      throw new Error("Fast maximum speed must be an integer between 1 and 15 cells/step.");
-    }
-    if (!Number.isInteger(slowMaxSpeed) || slowMaxSpeed < 1 || slowMaxSpeed > maxSpeed) {
-      throw new Error(`Slow maximum speed must be an integer between 1 and ${maxSpeed}.`);
-    }
-    if (!Number.isFinite(slowPct) || slowPct < 0 || slowPct > 100) {
-      throw new Error("Slow vehicle proportion must be between 0% and 100%.");
-    }
-    if (!Number.isFinite(slowdownProb) || slowdownProb < 0 || slowdownProb > 1) {
-      throw new Error("Slowdown probability p must be between 0.0 and 1.0.");
+    if (!Number.isInteger(slowVmax) || slowVmax < 1 || slowVmax > fastVmax) {
+      throw new Error(`Slow max speed must be an integer between 1 and ${fastVmax}.`);
     }
     if (seedStr !== "" && !/^\d+$/.test(seedStr)) {
-      throw new Error("Random seed must be a non-negative integer (digits only) or left blank.");
+      throw new Error("Random seed must contain digits only (or be left blank).");
     }
 
     return {
       road_length: roadLength,
-      density,
-      max_speed: maxSpeed,
-      slow_max_speed: slowMaxSpeed,
-      slow_fraction: slowPct / 100.0,
-      slowdown_prob: slowdownProb,
-      initial_layout: document.getElementById("input-layout").value,
-      initial_speed_mode: document.getElementById("input-speed-mode").value,
+      density: Number(document.getElementById("slider-density").value) / 100.0,
+      slowdown_prob: Number(document.getElementById("slider-braking").value) / 100.0,
+      slow_fraction: Number(document.getElementById("slider-slow").value) / 100.0,
+      max_speed: fastVmax,
+      slow_max_speed: slowVmax,
+      initial_layout: document.getElementById("adv-layout").value,
+      initial_speed_mode: document.getElementById("adv-speed-mode").value,
       seed: seedStr === "" ? null : seedStr,
     };
   }
 
-  async function applyParameters(payload) {
-    stopPlayback("Loading", "status-loading");
-    showSimError("");
+  async function reinitialize(payload, resumeIfRunning) {
+    const wasRunning = isPlaying;
+    stopPlayback();
+    showError("");
     try {
       const state = await API.initSimulation(payload);
       applyState(state, true);
-      setSimStatus("Ready", "status-ready");
+      if (resumeIfRunning && wasRunning) {
+        startPlayback();
+      }
     } catch (err) {
-      setSimStatus("Error", "status-error");
-      showSimError(err.message);
+      showError(err.message);
     }
   }
 
   async function resetSimulation() {
-    stopPlayback("Loading", "status-loading");
-    showSimError("");
+    stopPlayback();
+    showError("");
     try {
       const state = await API.resetSimulation();
       applyState(state, true);
-      setSimStatus("Ready", "status-ready");
     } catch (err) {
-      setSimStatus("Error", "status-error");
-      showSimError(err.message);
+      showError(err.message);
     }
   }
 
   function setupNavigation() {
-    document.querySelectorAll(".nav-tab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        const target = tab.dataset.tab;
-        document.querySelectorAll(".nav-tab").forEach((t) => t.classList.toggle("is-active", t === tab));
-        document.querySelectorAll(".tab-panel").forEach((panel) => {
-          panel.classList.toggle("is-active", panel.id === `section-${target}`);
+    document.querySelectorAll(".nav-link").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.page;
+        document.querySelectorAll(".nav-link").forEach((b) => b.classList.toggle("is-active", b === btn));
+        document.querySelectorAll(".page-section").forEach((sec) => {
+          sec.classList.toggle("is-active", sec.id === `page-${target}`);
         });
-        if (target === "live") {
-          renderAllCanvases();
+        if (target === "simulation") {
+          renderCanvases();
         }
       });
     });
+
+    // About Model modal dialog
+    const dialog = document.getElementById("about-dialog");
+    document.getElementById("btn-open-about").addEventListener("click", () => {
+      if (typeof dialog.showModal === "function") dialog.showModal();
+      else dialog.setAttribute("open", "");
+    });
+    document.getElementById("btn-close-about").addEventListener("click", () => {
+      if (typeof dialog.close === "function") dialog.close();
+      else dialog.removeAttribute("open");
+    });
+    dialog.addEventListener("click", (evt) => {
+      if (evt.target === dialog && typeof dialog.close === "function") {
+        dialog.close();
+      }
+    });
   }
 
-  function setupRingHover() {
+  function setupHoverInspector() {
     const canvas = document.getElementById("canvas-ring");
     const inspector = document.getElementById("vehicle-inspector");
 
@@ -389,39 +356,94 @@
       }
 
       if (closest) {
+        const kmh = (closest.speed * 27).toFixed(0);
+        const maxKmh = (closest.maxSpeed * 27).toFixed(0);
         inspector.textContent =
-          `Vehicle #${closest.index} · Class: ${closest.vehicleClass} · ` +
-          `Cell: ${closest.cell} · Speed: ${closest.speed} / ${closest.maxSpeed} cells/step · ` +
-          `Gap ahead: ${closest.gap} empty cells`;
+          `${closest.vehicleClass} #${closest.index + 1} · Cell ${closest.cell} · ` +
+          `Speed ${kmh} / ${maxKmh} km/h (${closest.speed}/${closest.maxSpeed} cells/step) · ` +
+          `Gap ahead: ${closest.gap} cells`;
       } else {
         inspector.textContent =
-          "Hover over a vehicle on the ring to inspect its exact Python state (class, cell, speed, gap).";
+          "Hover over any vehicle on the ring to inspect its speed, class, and headway gap.";
+      }
+    });
+  }
+
+  function bindPrimarySlider(sliderId, labelId) {
+    const slider = document.getElementById(sliderId);
+    const label = document.getElementById(labelId);
+    slider.addEventListener("input", () => {
+      label.textContent = `${slider.value}%`;
+    });
+    slider.addEventListener("change", () => {
+      try {
+        const payload = readPayloadFromControls();
+        reinitialize(payload, true);
+      } catch (err) {
+        showError(err.message);
       }
     });
   }
 
   async function bootstrap() {
     setupNavigation();
-    setupRingHover();
-    window.TrafficExperiments.init();
+    setupHoverInspector();
+    window.TrafficAnalysis.init();
 
-    // Playback buttons
-    document.getElementById("btn-start").addEventListener("click", startPlayback);
-    document.getElementById("btn-pause").addEventListener("click", pausePlayback);
-    document.getElementById("btn-step").addEventListener("click", () => {
-      if (!isPlaying) {
-        setSimStatus("Paused", "status-paused");
-        executeSingleStep(false);
-      }
+    // Start/Pause toggle and Reset
+    document.getElementById("btn-toggle-play").addEventListener("click", () => {
+      if (isPlaying) stopPlayback();
+      else startPlayback();
     });
     document.getElementById("btn-reset").addEventListener("click", resetSimulation);
 
-    // Display playback speed slider (strictly display cadence, never resets simulation)
-    const fpsInput = document.getElementById("input-playback-fps");
-    const fpsVal = document.getElementById("val-playback-fps");
-    fpsInput.addEventListener("input", () => {
-      playbackFps = Number(fpsInput.value);
-      fpsVal.textContent = `${playbackFps} steps/s`;
+    // 3 primary presets
+    document.querySelectorAll(".preset-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        reinitialize({ preset_id: btn.dataset.presetId }, false);
+      });
+    });
+
+    // Extra presets inside Advanced Settings
+    document.getElementById("adv-more-presets").addEventListener("change", (evt) => {
+      const id = evt.target.value;
+      if (id) {
+        reinitialize({ preset_id: id }, false);
+      }
+    });
+
+    // 3 primary sliders (density, random braking, slow vehicles)
+    bindPrimarySlider("slider-density", "label-density");
+    bindPrimarySlider("slider-braking", "label-braking");
+    bindPrimarySlider("slider-slow", "label-slow");
+
+    // Advanced Settings form & single step
+    document.getElementById("sim-advanced-form").addEventListener("submit", (evt) => {
+      evt.preventDefault();
+      try {
+        reinitialize(readPayloadFromControls(), false);
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+    document.getElementById("btn-step-one").addEventListener("click", () => {
+      if (!isPlaying) executeStep(false);
+    });
+
+    // Display playback speed slider (never resets the simulation)
+    const fpsSlider = document.getElementById("input-playback-fps");
+    const fpsLabel = document.getElementById("val-playback-fps");
+    fpsSlider.addEventListener("input", () => {
+      playbackFps = Number(fpsSlider.value);
+      fpsLabel.textContent = `${playbackFps} steps/s`;
+    });
+
+    // Secondary disclosures redraw immediately when expanded
+    document.getElementById("details-spacetime").addEventListener("toggle", () => {
+      renderCanvases();
+    });
+    document.getElementById("details-history").addEventListener("toggle", () => {
+      renderCanvases();
     });
 
     // Space-time color toggle
@@ -431,63 +453,18 @@
         document.querySelectorAll("[data-st-mode]").forEach((b) => {
           b.classList.toggle("is-active", b === btn);
         });
-        renderAllCanvases();
+        renderCanvases();
       });
     });
 
-    // Track unapplied parameter edits
-    const form = document.getElementById("sim-config-form");
-    form.querySelectorAll("input, select").forEach((el) => {
-      el.addEventListener("input", () => setPendingChanges(true));
-      el.addEventListener("change", () => setPendingChanges(true));
-    });
+    window.addEventListener("resize", () => renderCanvases());
 
-    form.addEventListener("submit", (evt) => {
-      evt.preventDefault();
-      try {
-        const payload = readAndValidateForm();
-        applyParameters(payload);
-      } catch (err) {
-        showSimError(err.message);
-      }
-    });
-
-    window.addEventListener("resize", () => renderAllCanvases());
-
-    // Load presets and initial simulation state from Python backend
-    setSimStatus("Loading", "status-loading");
+    // Fetch initial state from Python backend
     try {
-      const [presetData, simState] = await Promise.all([
-        API.getPresets(),
-        API.getSimState(),
-      ]);
-
-      const container = document.getElementById("preset-buttons");
-      container.innerHTML = "";
-      (presetData.presets || []).forEach((preset) => {
-        presetsById[preset.id] = preset;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "preset-btn";
-        btn.dataset.presetId = preset.id;
-        btn.textContent = preset.name;
-        btn.title = preset.summary;
-        btn.addEventListener("click", () => {
-          if (preset.recommended_playback_fps) {
-            playbackFps = preset.recommended_playback_fps;
-            fpsInput.value = String(playbackFps);
-            fpsVal.textContent = `${playbackFps} steps/s`;
-          }
-          applyParameters({ preset_id: preset.id });
-        });
-        container.appendChild(btn);
-      });
-
-      applyState(simState, true);
-      setSimStatus("Ready", "status-ready");
+      const state = await API.getSimState();
+      applyState(state, true);
     } catch (err) {
-      setSimStatus("Error", "status-error");
-      showSimError(`Failed to initialize from local Flask backend: ${err.message}`);
+      showError(`Unable to connect to local Python server: ${err.message}`);
     }
   }
 
