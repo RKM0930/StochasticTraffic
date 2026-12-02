@@ -888,6 +888,16 @@ input[type="range"] {
   margin-top: 0;
 }
 
+.interpretation-box {
+  padding: 12px 16px;
+  background: var(--accent-tint);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  font-size: 0.88rem;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
 .plots-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

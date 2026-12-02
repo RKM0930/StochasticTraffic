@@ -172,6 +172,79 @@ window.TrafficAnalysis = (function () {
     progBox.classList.toggle("is-hidden", !running);
   }
 
+  function buildInterpretation(res) {
+    const expType = res.experiment_type;
+    const rows = res.rows || [];
+    if (!rows.length) return "";
+
+    if (expType === "fundamental_diagram") {
+      const probs = [...new Set(rows.map((r) => r.slowdown_prob))].sort((a, b) => a - b);
+      const peakFor = (p) => {
+        const sub = rows.filter((r) => Math.abs(r.slowdown_prob - p) < 1e-12);
+        return sub.reduce((best, r) => (r.mean_flow > best.mean_flow ? r : best), sub[0]);
+      };
+      const lowP = probs[0];
+      const highP = probs[probs.length - 1];
+      const bestLow = peakFor(lowP);
+      const bestHigh = peakFor(highP);
+      if (probs.length === 1) {
+        return (
+          `Peak traffic flow reaches ${fmt(bestLow.mean_flow, 3)} vehicles/step ` +
+          `(${Math.round(bestLow.mean_flow * 3600).toLocaleString()} veh/h) at density ` +
+          `${(bestLow.actual_density * 100).toFixed(1)}% (p = ${lowP.toFixed(2)}), ` +
+          `then declines steadily as congestion builds.`
+        );
+      }
+      const dropPct =
+        bestLow.mean_flow > 0
+          ? ((bestLow.mean_flow - bestHigh.mean_flow) / bestLow.mean_flow) * 100
+          : 0;
+      return (
+        `At p = ${lowP.toFixed(2)}, traffic flow peaks at ${fmt(bestLow.mean_flow, 3)} vehicles/step ` +
+        `(${Math.round(bestLow.mean_flow * 3600).toLocaleString()} veh/h) near density ` +
+        `${(bestLow.actual_density * 100).toFixed(1)}%. Increasing random braking to ` +
+        `p = ${highP.toFixed(2)} reduces peak flow by ${dropPct.toFixed(1)}% to ` +
+        `${fmt(bestHigh.mean_flow, 3)} vehicles/step as random braking triggers congestion earlier.`
+      );
+    }
+
+    if (expType === "slow_vehicle_impact") {
+      const sorted = [...rows].sort(
+        (a, b) => (a.actual_slow_fraction ?? 0) - (b.actual_slow_fraction ?? 0)
+      );
+      const first = sorted[0];
+      const last = sorted[sorted.length - 1];
+      const firstNonZero = sorted.find((r) => (r.actual_slow_fraction ?? 0) > 0);
+      const totalDrop =
+        first.mean_flow > 0 ? ((first.mean_flow - last.mean_flow) / first.mean_flow) * 100 : 0;
+      let text =
+        `Moving from ${fmtPct(first.actual_slow_fraction, 0)} to ${fmtPct(last.actual_slow_fraction, 0)} ` +
+        `slow vehicles changes mean traffic flow from ${fmt(first.mean_flow, 3)} to ` +
+        `${fmt(last.mean_flow, 3)} vehicles/step (${totalDrop >= 0 ? "-" : "+"}${Math.abs(totalDrop).toFixed(1)}%).`;
+      if (firstNonZero && firstNonZero !== last && first.mean_flow > 0) {
+        const earlyDrop = ((first.mean_flow - firstNonZero.mean_flow) / first.mean_flow) * 100;
+        text +=
+          ` Adding just ${fmtPct(firstNonZero.actual_slow_fraction, 1)} slow vehicles already ` +
+          `reduces flow by ${earlyDrop.toFixed(1)}% because faster cars cannot overtake on a single lane.`;
+      }
+      return text;
+    }
+
+    if (expType === "verification") {
+      return res.all_passed
+        ? `All ${rows.length} tested densities match the exact deterministic formula J(ρ) = min(ρ v_max, 1 − ρ) within tolerance (maximum absolute error: ${fmtSci(res.max_abs_flow_error)}).`
+        : `One or more densities exceeded tolerance (${fmtSci(res.tolerance)}); inspect the verification table below (warm-up steps may be too short for steady state).`;
+    }
+
+    const minRow = rows.reduce((a, b) => (b.mean_flow < a.mean_flow ? b : a), rows[0]);
+    const maxRow = rows.reduce((a, b) => (b.mean_flow > a.mean_flow ? b : a), rows[0]);
+    return (
+      `Across the tested ${res.config.sweep_parameter} values, mean flow ranges from ` +
+      `${fmt(minRow.mean_flow, 3)} vehicles/step (at ${minRow.parameter_value}) to ` +
+      `${fmt(maxRow.mean_flow, 3)} vehicles/step (at ${maxRow.parameter_value}).`
+    );
+  }
+
   function renderCompletedJob(job) {
     const res = job.result;
     if (!res) return;
@@ -187,6 +260,17 @@ window.TrafficAnalysis = (function () {
       (expType === "verification"
         ? `Deterministic check (L=${res.config.road_length}, v_max=${res.config.max_speed}, p=0).`
         : "");
+
+    const interpEl = document.getElementById("results-interpretation");
+    const interpText = buildInterpretation(res);
+    if (interpText) {
+      interpEl.textContent = interpText;
+      interpEl.classList.remove("is-hidden");
+    } else {
+      interpEl.classList.add("is-hidden");
+    }
+    // Keep detailed table collapsed by default when new results arrive.
+    document.getElementById("details-results-table").open = false;
 
     document.getElementById("link-export-csv").href = `/api/experiments/${jobId}/export.csv`;
     document.getElementById("link-export-json").href = `/api/experiments/${jobId}/export.json`;
