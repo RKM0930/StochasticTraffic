@@ -1,6 +1,6 @@
 # A Stochastic Model of Traffic Flow: A Nagel–Schreckenberg Cellular Automaton Study
 
-Offline scientific simulation engine (Phases 1–2) and interactive browser-based scientific laboratory (Phase 3) for the Computational Science final project.
+Offline scientific simulation engine (Phases 1–2), interactive browser-based scientific laboratory (Phase 3 / 3.1), and reproducible scientific experiment suite & research evidence package (Phase 4) for the Computational Science final project.
 
 The application implements the single-lane circular **Nagel–Schreckenberg cellular automaton** with simultaneous (parallel) vehicle updates, a two-class heterogeneous vehicle-speed extension, reproducible NumPy random streams (`PCG64`), strict RFC 8259 JSON serialization, exportable Matplotlib figures, and an automated Pytest verification suite.
 
@@ -45,6 +45,19 @@ StochasticTraffic/
 │           ├── canvas_renderer.js            # HiDPI circular road, space-time, & bounded live charts
 │           ├── experiments.js                # Experiment Lab & Model Verification UI controller
 │           └── app.js                        # Live Simulation controls & sequential step loop
+├── research/                                 # Phase 4 reproducible experiments & paper artifacts
+│   ├── INDEX.md                              # Master index of figures, tables, data & reports
+│   ├── METHODOLOGY.md                        # Experimental design, seeds & statistical definitions
+│   ├── FINDINGS.md                           # Numerical results & scientific findings (Exps A-F)
+│   ├── VERIFICATION_AND_CONVERGENCE.md       # Eq. (6)/(7) verification, warm-up, autocorrelation, size
+│   ├── LIMITATIONS.md                        # Explicit scientific & model limitations
+│   ├── run_all_experiments.py                # Single-command reproducible runner (Exps A-F)
+│   ├── plot_figures.py                       # Publication figure generator (300 DPI PNG + vector PDF)
+│   ├── stats_utils.py                        # Exact Student-t CIs, SEM & lag-1 autocorrelation
+│   ├── config/experiment_manifest.json       # Run provenance, versions, seeds & parameter registry
+│   ├── data/                                 # Raw per-replicate & aggregated CSV/JSON datasets
+│   ├── tables/                               # Publication Markdown summary tables (Tables 1-7)
+│   └── figures/                              # Publication figures (Figs 1-7 in PNG & vector PDF)
 └── tests/
     ├── test_deterministic_theory.py          # Phase 1: exact Eq. (6), critical density, warm-up
     ├── test_edge_cases.py                    # Phase 1: empty road, gridlock, single car, validation
@@ -53,7 +66,8 @@ StochasticTraffic/
     ├── test_heterogeneous_model.py           # Phase 2: two-class limits, platooning, snapshots
     ├── test_hardening_and_serialization.py   # Phase 2: Eq. (7) guards, strict ints, NaN -> null
     ├── test_web_api.py                       # Phase 3: Flask API, presets, revision 409, 64-bit seeds
-    └── test_web_experiments.py               # Phase 3: Experiments A/B/C, verification, CSV/JSON/PNG
+    ├── test_web_experiments.py               # Phase 3: Experiments A/B/C, verification, CSV/JSON/PNG
+    └── test_research_pipeline.py             # Phase 4: stats helpers, UI hooks & research artifacts
 ```
 
 ---
@@ -131,6 +145,7 @@ Provides simple one-click access to three scientific analyses using sensible def
 - **Density vs. Traffic Flow:** Fundamental diagram & speed–density sweeps across multiple random-braking levels with $\pm 1\text{ SEM}$ error bars.
 - **Slow Vehicles vs. Traffic Flow:** Controlled 0%–100% slow-vehicle proportion sweep showing moving-bottleneck effects.
 - **Mathematical Verification:** Compares deterministic ($p = 0$) steady-state simulations against exact $J(\rho) = \min(\rho v_{\max}, 1 - \rho)$ and reports critical density, max numerical error, `VERIFIED PASS` status, and a residual plot.
+- **Plain-English Interpretation & Collapsed Details:** Each completed analysis displays a concise, data-derived plain-English summary above the charts while keeping the full numerical data table collapsed under **Detailed Numerical Table** by default.
 - **Collapsed Advanced Settings & Exports:** Customize warm-up duration, measurement steps, repetitions $R$, base seed, sweep grids, or run a custom **Parameter Sensitivity** sweep (`max_speed`, `slowdown_prob`, `road_length`). Every completed run supports one-click **Export PNG**, **Export CSV**, and **Export JSON**.
 
 ### 3. About Model Dialog
@@ -156,6 +171,19 @@ python -m traffic_sim.cli \
   --max-speed 5 --slow-max-speed 3 --slowdown-prob 0.30 \
   --warmup-steps 1000 --steps 1000 --runs 30 --seed 2026
 ```
+
+---
+
+## Reproducing Phase 4 Scientific Experiments
+
+All six research experiments (Fundamental Diagram, Stochastic Sensitivity, Heterogeneous Traffic, Mathematical Verification, Numerical Convergence, and Finite-Size Sensitivity), raw & aggregated CSV/JSON datasets, Markdown tables, and 300 DPI PNG + vector PDF figures can be regenerated offline with a single command:
+
+```bash
+source .venv/bin/activate
+python research/run_all_experiments.py
+```
+
+See [research/INDEX.md](research/INDEX.md) for the complete inventory of generated artifacts, methodology, findings, verification results, and limitations.
 
 ---
 

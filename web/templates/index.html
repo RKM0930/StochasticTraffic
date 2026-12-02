@@ -483,24 +483,31 @@
             </p>
           </div>
 
+          <!-- Plain-English Interpretation Derived From Actual Computed Results -->
+          <div id="results-interpretation" class="interpretation-box is-hidden"></div>
+
           <!-- Publication-Quality Matplotlib Figures -->
           <div id="results-plots" class="plots-row"></div>
 
-          <!-- Numerical Results Table -->
+          <!-- Collapsible Numerical Results Table -->
           <div class="table-section">
-            <div class="table-header">
-              <h3>Numerical Results</h3>
-              <span id="table-subtitle" class="muted-sm"></span>
-            </div>
-            <div class="table-scroll">
-              <table id="results-table" class="clean-table">
-                <thead></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-            <details class="provenance-toggle">
-              <summary>Recorded configuration</summary>
-              <pre id="results-config-json" class="code-box"></pre>
+            <details id="details-results-table" class="disclosure">
+              <summary>
+                <span>Detailed Numerical Table</span>
+                <span id="table-subtitle" class="muted-sm"></span>
+              </summary>
+              <div class="disclosure-body">
+                <div class="table-scroll">
+                  <table id="results-table" class="clean-table">
+                    <thead></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+                <details class="provenance-toggle">
+                  <summary>Recorded configuration</summary>
+                  <pre id="results-config-json" class="code-box"></pre>
+                </details>
+              </div>
             </details>
           </div>
         </div>
