@@ -12,7 +12,7 @@ Complete manifest of all reproducible scripts, configurations, raw datasets, agg
 | [METHODOLOGY.md](METHODOLOGY.md) | Experimental design, justification of $L, T_{\text{warm}}, T, R$, SeedSequence hierarchy, Student-$t$ 95% CI formulas, and reproduction steps. |
 | [FINDINGS.md](FINDINGS.md) | Detailed scientific findings and interpretation for Experiments A, B, C, and Space–Time Regimes, traced directly to generated tables and CSVs. |
 | [VERIFICATION_AND_CONVERGENCE.md](VERIFICATION_AND_CONVERGENCE.md) | Dedicated report for Experiment D (exact deterministic & dilute Eq. 7 tests), Experiment E (warm-up, horizon, and autocorrelation bias), and Experiment F (finite-size scaling). |
-| [LIMITATIONS.md](LIMITATIONS.md) | Modeling, statistical, and academic limitations (including provisional NaSch status and non-claim of empirical validation). |
+| [LIMITATIONS.md](LIMITATIONS.md) | Modeling, statistical, and academic limitations (including course model context and non-claim of empirical validation). |
 
 ---
 

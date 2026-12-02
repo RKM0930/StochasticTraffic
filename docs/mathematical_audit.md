@@ -1,18 +1,18 @@
 # Mathematical Audit, Phase 2 Hardening, and Heterogeneous Extension Specification
 
-## 1. Provisional Model Status and Textbook Alignment
+## 1. Model Selection Context and Textbook Reference
 
 Two project documents were reviewed before implementation:
 
 1. **Course Project Guidelines (`FINAL PROJECT IN COMPUTATIONAL SCIENCE`)** — assigns the topic **Stochastic Model of Traffic** and specifies:
    > *"The detailed description of each project is in Chapter 14 of the textbook Introduction to Modeling and Simulation with MATLAB and Python [Gordon & Guilfoos, 2017]. Use the assigned chapter as the main guide for the specific problem, assumptions, variables, and equations."*
    It also requires *"the addition of one or more additional model components to relax some of the initial assumptions."*
-2. **Draft Project Paper (`A Stochastic Model of Traffic Flow: A Nagel–Schreckenberg Cellular Automaton Study`)** — adopts the classic single-lane **Nagel–Schreckenberg (1992)** cellular automaton (NaSch).
+2. **Project Paper (`A Stochastic Model of Traffic Flow: A Nagel–Schreckenberg Cellular Automaton Study`)** — adopts the classic single-lane **Nagel–Schreckenberg (1992)** cellular automaton (NaSch).
 
-Because the full text of Gordon & Guilfoos (2017) Chapter 14 (Section 14.3.7) is not included in the provided PDFs, alignment between the textbook's assigned stochastic traffic model and the Nagel–Schreckenberg cellular automaton **cannot yet be verified from the attached documents alone**. Accordingly:
+During Phases 1–2, because the full text of Gordon & Guilfoos (2017) Chapter 14 (Section 14.3.7) was not archived in the repository PDFs, the Nagel–Schreckenberg formulation was initially recorded as provisional. Following consultation with the course professor regarding project scope and model selection, the team retained the Nagel–Schreckenberg model with its two-class heterogeneous extension for the final study (without claiming fabricated instructor approval statements or archiving a line-by-line comparison against the textbook chapter text):
 
-- **Nagel–Schreckenberg remains the provisional foundational model** until confirmed against Chapter 14 or the instructor.
-- **Phase 2 implements the first assumption-relaxing component**: relaxing Assumption (A3) (identical vehicle maximum speeds) via a two-class heterogeneous vehicle population (fast and slow vehicles) while keeping the original homogeneous model (`slow_fraction = 0.0`) 100% available and backward-compatible.
+- **Foundational model:** Single-lane periodic Nagel–Schreckenberg cellular automaton (`slow_fraction = 0.0`).
+- **Phase 2 assumption-relaxing component:** Relaxes Assumption (A3) (identical vehicle maximum speeds) via a two-class heterogeneous vehicle population (fast and slow vehicles) while keeping the original homogeneous model (`slow_fraction = 0.0`) 100% available and backward-compatible.
 
 ---
 
@@ -123,7 +123,7 @@ The attached draft research paper (left unmodified) still contains incomplete te
 
 ## 6. Model Limitations (Phase 2)
 
-1. **Textbook alignment still provisional:** Gordon & Guilfoos (2017) Chapter 14 text has not yet been reviewed directly against the NaSch formulation.
+1. **Textbook reference scope:** Model selection was discussed in consultation with the course professor; the full text of Gordon & Guilfoos (2017) Chapter 14 is not archived in this repository, so equation-by-equation textbook comparison is outside the repository artifacts.
 2. **No overtaking / single-lane moving-bottleneck severity:** Because Assumption (A1) forbids passing, even a small fraction of slow vehicles dominates long-run single-lane speed at moderate densities; real multi-lane highways allow faster vehicles to pass slow trucks, softening this drop.
 3. **Homogeneous vehicle length and slowdown probability:** Slow vehicles currently share the same cell length ($7.5\text{ m}$) and randomization probability $p$ as fast vehicles; trucks in real traffic are longer (2–3 cells) and may have different acceleration/braking behavior.
 4. **Finite-size and warm-up sensitivity in heterogeneous rings:** In single-lane mixed traffic, platoon formation time scales as $O(L / (v_{\max,\text{fast}} - v_{\max,\text{slow}}))$, requiring longer warm-up periods than homogeneous free flow.

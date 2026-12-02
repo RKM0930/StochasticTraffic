@@ -60,14 +60,23 @@ def test_summarize_replicates_and_autocorrelation() -> None:
 
 
 def test_ui_finalization_hooks_present_in_html() -> None:
-    """Verify About Model dialog, dynamic interpretation box, and collapsible table exist."""
+    """Verify simplified two-page hooks, About Model dialog, theme toggle, and live verification."""
     app = create_app()
     app.config["TESTING"] = True
     html = app.test_client().get("/").get_data(as_text=True)
-    assert 'id="about-dialog"' in html
-    assert 'id="btn-open-about"' in html
-    assert 'id="results-interpretation"' in html
-    assert 'id="details-results-table"' in html
+    for required_id in (
+        'id="page-simulation"',
+        'id="page-research"',
+        'id="about-dialog"',
+        'id="btn-open-about"',
+        'id="btn-toggle-theme"',
+        'id="btn-step-one"',
+        'id="pending-reset-banner"',
+        'id="details-spacetime"',
+        'id="btn-run-verification"',
+        'id="live-verif-result"',
+    ):
+        assert required_id in html, f"Expected simplified UI hook {required_id} in HTML."
 
 
 def test_phase4_research_artifacts_exist_and_are_valid() -> None:

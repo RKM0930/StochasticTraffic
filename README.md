@@ -1,91 +1,40 @@
 # A Stochastic Model of Traffic Flow: A Nagel–Schreckenberg Cellular Automaton Study
 
-Offline scientific simulation engine (Phases 1–2), interactive browser-based scientific laboratory (Phase 3 / 3.1), and reproducible scientific experiment suite & research evidence package (Phase 4) for the Computational Science final project.
+An offline scientific traffic simulation and research presentation application built for an undergraduate Computational Science final project.
 
-The application implements the single-lane circular **Nagel–Schreckenberg cellular automaton** with simultaneous (parallel) vehicle updates, a two-class heterogeneous vehicle-speed extension, reproducible NumPy random streams (`PCG64`), strict RFC 8259 JSON serialization, exportable Matplotlib figures, and an automated Pytest verification suite.
+The system implements the single-lane circular **Nagel–Schreckenberg cellular automaton** with simultaneous vehicle updates, a two-class heterogeneous vehicle-speed extension (fast and slow vehicles without overtaking), reproducible NumPy random streams (`PCG64`), an intuitive two-page browser interface, precomputed multi-run research evidence, and an automated Pytest verification suite.
 
-> **Provisional Model Notice:** The Nagel–Schreckenberg cellular automaton is implemented provisionally as the team's selected traffic model while exact alignment with Gordon & Guilfoos (2017), Chapter 14 (*Introduction to Modeling and Simulation with MATLAB and Python*) remains academically unresolved. No claim of instructor approval is made.
+> **Model Scope & Course Context:** The single-lane Nagel–Schreckenberg cellular automaton (with a two-class heterogeneous vehicle-speed extension) is implemented as the project's stochastic traffic flow model following consultation with the course professor regarding project scope and model selection (associated with the Stochastic Model of Traffic topic in Gordon & Guilfoos, 2017, Chapter 14). Direct text from the textbook chapter is not archived in this repository.
 
-> **Computational Verification vs. Empirical Validation:** Automated tests and the Model Verification module confirm mathematical and computational correctness of the implementation (invariants, boundary behavior, and exact deterministic steady-state Equation (6)). No real-world highway traffic dataset is included; therefore, **no claim of empirical real-world validation is made**.
-
----
-
-## Project Structure
-
-```text
-StochasticTraffic/
-├── .gitignore
-├── README.md
-├── app.py                                    # Single-command offline web app entry point
-├── pyproject.toml
-├── requirements.txt                          # Compatible dependency bounds (Python 3.10+)
-├── requirements-lock.txt                     # Exact pinned versions verified in testing
-├── docs/
-│   └── mathematical_audit.md                 # Full mathematical audit, equations, & hardening notes
-├── traffic_sim/                              # Mathematical simulation engine (SINGLE SOURCE OF TRUTH)
-│   ├── __init__.py
-│   ├── config.py                             # Validated SimulationConfig & two-class parameters
-│   ├── metrics.py                            # Metrics, analytical references & domain guards
-│   ├── model.py                              # Vectorized parallel Nagel-Schreckenberg engine
-│   ├── serialization.py                      # Strict JSON sanitizer (NaN -> null, allow_nan=False)
-│   └── cli.py                                # Offline CLI runner & sweeps
-├── web/                                      # Offline Flask + HTML Canvas + Matplotlib UI layer
-│   ├── __init__.py
-│   ├── app.py                                # Flask application factory & HTTP API endpoints
-│   ├── presets.py                            # 7 verified reproducible classroom presets
-│   ├── session.py                            # Thread-safe live session, revision guards, ring buffers
-│   ├── experiments.py                        # Background Experiments A/B/C, Verification, CSV/JSON export
-│   ├── plotting.py                           # Headless Matplotlib (Agg) PNG figure generator
-│   ├── templates/
-│   │   └── index.html                        # Offline HTML5 laboratory interface
-│   └── static/
-│       ├── css/styles.css                    # Print-grade scientific laboratory stylesheet
-│       └── js/
-│           ├── api.js                        # Thin HTTP client (zero simulation math)
-│           ├── canvas_renderer.js            # HiDPI circular road, space-time, & bounded live charts
-│           ├── experiments.js                # Experiment Lab & Model Verification UI controller
-│           └── app.js                        # Live Simulation controls & sequential step loop
-├── research/                                 # Phase 4 reproducible experiments & paper artifacts
-│   ├── INDEX.md                              # Master index of figures, tables, data & reports
-│   ├── METHODOLOGY.md                        # Experimental design, seeds & statistical definitions
-│   ├── FINDINGS.md                           # Numerical results & scientific findings (Exps A-F)
-│   ├── VERIFICATION_AND_CONVERGENCE.md       # Eq. (6)/(7) verification, warm-up, autocorrelation, size
-│   ├── LIMITATIONS.md                        # Explicit scientific & model limitations
-│   ├── run_all_experiments.py                # Single-command reproducible runner (Exps A-F)
-│   ├── plot_figures.py                       # Publication figure generator (300 DPI PNG + vector PDF)
-│   ├── stats_utils.py                        # Exact Student-t CIs, SEM & lag-1 autocorrelation
-│   ├── config/experiment_manifest.json       # Run provenance, versions, seeds & parameter registry
-│   ├── data/                                 # Raw per-replicate & aggregated CSV/JSON datasets
-│   ├── tables/                               # Publication Markdown summary tables (Tables 1-7)
-│   └── figures/                              # Publication figures (Figs 1-7 in PNG & vector PDF)
-└── tests/
-    ├── test_deterministic_theory.py          # Phase 1: exact Eq. (6), critical density, warm-up
-    ├── test_edge_cases.py                    # Phase 1: empty road, gridlock, single car, validation
-    ├── test_reproducibility.py               # Phase 1: seed reproducibility, RNG isolation
-    ├── test_rules_and_invariants.py          # Phase 1: Rules (1)-(4), collisions, conservation
-    ├── test_heterogeneous_model.py           # Phase 2: two-class limits, platooning, snapshots
-    ├── test_hardening_and_serialization.py   # Phase 2: Eq. (7) guards, strict ints, NaN -> null
-    ├── test_web_api.py                       # Phase 3: Flask API, presets, revision 409, 64-bit seeds
-    ├── test_web_experiments.py               # Phase 3: Experiments A/B/C, verification, CSV/JSON/PNG
-    └── test_research_pipeline.py             # Phase 4: stats helpers, UI hooks & research artifacts
-```
+> **Computational Verification vs. Empirical Validation:** Automated tests and the verification checks confirm mathematical and computational correctness of the implementation against model invariants and the exact deterministic flow formula. No real-world highway traffic dataset is included; therefore, **no claim of empirical real-world validation is made**.
 
 ---
 
-## Architecture
+## Interface Preview
 
-- **Single Source of Truth (`traffic_sim/`):** All vehicle updates, gap calculations, random slowdowns, performance metrics, and analytical reference checks execute strictly inside the Python `traffic_sim` package. JavaScript never duplicates simulation physics.
-- **Race-Free Live Session (`web/session.py`):** Protected by a `threading.RLock`, every `init` or `reset` increments a monotonic `revision` token. Step requests carrying an outdated revision are rejected with HTTP `409 Conflict`, and the browser uses sequential non-overlapping `fetch` ticks with `AbortController` so stale responses cannot overwrite a reset simulation.
-- **Bounded Memory:** Live historical graphs retain at most `500` recent steps (`collections.deque(maxlen=500)`) and the space–time diagram retains at most `150` rows. Stored background experiment jobs are capped at `8`.
-- **Precision-Safe Seeds:** Random seeds exceeding JavaScript's `Number.MAX_SAFE_INTEGER` ($2^{53} - 1$) and all 64-bit ensemble `run_seeds` are transferred as exact decimal strings.
-- **100% Offline Operation:** All CSS, JavaScript, Canvas rendering, and headless Matplotlib (`Agg`) PNG generation run locally with zero external CDNs, fonts, or network APIs.
+| Light Mode (Simulation) | Dark Mode (Simulation) |
+| :---: | :---: |
+| ![Simulation Page in Light Mode](docs/screenshots/app_simulation_light.png) | ![Simulation Page in Dark Mode](docs/screenshots/app_simulation_dark.png) |
 
 ---
 
-## Installation (macOS ARM64 & Linux)
+## What the Project Does
+
+A small set of four discrete driving rules on a circular single-lane road ($7.5\text{ m}$ per cell, $1\text{ s}$ per time step) reproduces key emergent traffic phenomena:
+
+1. **Acceleration:** Each vehicle increases speed by 1 cell/step up to its individual speed limit ($v_{\max,\text{fast}} = 5$ cells/step = $135\text{ km/h}$; $v_{\max,\text{slow}} = 3$ cells/step = $81\text{ km/h}$ in the main study).
+2. **Gap braking:** Each vehicle limits its speed to the number of empty cells ahead, preventing collisions and overtaking.
+3. **Random braking:** With probability $p$, each vehicle randomly slows down by 1 cell/step (not below 0).
+4. **Simultaneous movement:** All vehicles advance together around the periodic ring.
+
+All simulation mathematics execute strictly in the Python `traffic_sim` package (the single source of truth). The browser interface runs 100% offline with zero external CDNs or network dependencies.
+
+---
+
+## Installation
 
 ### Prerequisites
-- Python **3.10 or newer** (tested on Python `3.12.16`, macOS ARM64)
+- Python **3.10 or newer** (tested on macOS ARM64 and Linux).
 
 ### Option A — Reproducible Installation (Exact Tested Versions)
 
@@ -95,7 +44,7 @@ source .venv/bin/activate
 pip install -r requirements-lock.txt
 ```
 
-### Option B — Compatible Installation (Python 3.10+ on macOS / Linux)
+### Option B — Compatible Installation
 
 ```bash
 python3 -m venv .venv
@@ -103,23 +52,18 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-**Verified Package Versions (`requirements-lock.txt`):**
-`numpy==2.5.5`, `flask==3.1.3`, `matplotlib==3.11.2`, `pytest==9.2.0` (plus their transitive dependencies pinned in [requirements-lock.txt](requirements-lock.txt)).
-
 ---
 
-## Starting the Offline Web Laboratory
-
-### macOS & Linux
+## Starting the Application
 
 ```bash
 source .venv/bin/activate
 python app.py
 ```
 
-Then open **http://127.0.0.1:5000** in any modern browser.
+Open **http://127.0.0.1:5000** in a modern browser.
 
-To run on a custom local port (for example, if macOS AirPlay Receiver uses port `5000`):
+If port `5000` is already in use (for example, by macOS AirPlay Receiver), specify another local port:
 
 ```bash
 python app.py --host 127.0.0.1 --port 5050
@@ -129,61 +73,68 @@ Press `Ctrl+C` in the terminal to stop the server.
 
 ---
 
-## User Guide
+## Using the Application
 
-The browser interface is organized around **two primary pages** plus an optional **About Model** dialog so first-time users can operate the simulation immediately while keeping every scientific tool accessible:
+The browser interface contains **two primary pages** plus an unobtrusive **About Model** dialog (`i` icon) and a subtle **Light / Dark theme toggle** (sun/moon icon) in the top-right header.
 
-### 1. Simulation Page
-- **Dominant Circular Road:** Displays vehicles moving around the periodic ring (`Loop start (0)` marked at top) with plain-English speed colors (`Stopped`, `Slow`, `Medium`, `Fast`) and distinct vehicle shapes (rounded capsules for fast cars; dark-bordered `"S"` blocks for slow vehicles). Hover over any vehicle to inspect its speed, class, and headway gap.
-- **Essential Controls:** Simple **Start / Pause** and **Reset** controls, **3 one-click presets** (*Light Traffic*, *Heavy Traffic*, *Slow Vehicle Bottleneck*), and **3 primary sliders** (*Traffic density*, *Random braking*, *Slow vehicles*).
-- **4 Essential Live Measurements:** Displays *Vehicles*, *Average Speed* (`km/h`), *Traffic Flow* (`veh/h`), and *Stopped* (`%`), showing `N/A` whenever a metric is mathematically undefined.
-- **Collapsed Advanced Settings:** Keeps technical parameters (road length, fast/slow maximum speeds, random seed, initial layout, initial speeds, additional scenarios, single-step control, and display-only animation speed) out of the default view without removing any capability.
-- **Expandable Secondary Views:** Open **Space–Time Diagram** (toggleable *Color by Speed* / *Color by Type*) or **Historical Graphs & Detailed Metrics** (rolling 500-step graphs, lattice-unit instantaneous vs. session averages, and guarded analytical reference) whenever needed.
+### 1. Simulation Page (Default)
+- **Circular Road Visualization:** Shows the actual Python simulation state on the periodic ring (`Cell 0` seam at top, clockwise travel direction). Rounded capsules represent fast vehicles; bordered `S` squares represent slow vehicles; colors indicate instantaneous speed (`Stopped`, `Slow`, `Medium`, `Fast`).
+- **Live Traffic Measurements:** Displays four measurements directly beneath the road:
+  - **Number of Vehicles** (with realized density $\rho$ and fast/slow breakdown when mixed)
+  - **Average Speed** (`km/h`)
+  - **Traffic Flow** (`veh/h`)
+  - **Stopped Vehicles** (`%`)
+  - Both instantaneous (current step) values and cumulative session averages are displayed clearly; undefined metrics (such as flow at Step 0 or average speed on an empty road) display `N/A`.
+- **Essential Controls:**
+  - **Start / Pause**, **Single Step**, and **Reset**
+  - **3 Scenario Presets:** *Light Traffic*, *Heavy Traffic*, and *Slow Vehicle Bottleneck*
+  - **3 Model Parameters:** *Traffic Density* ($\rho$), *Random Braking Probability* ($p$), and *Slow Vehicle Proportion* ($\alpha$)
+  - Changing a parameter while a simulation has already stepped displays an explicit **Apply & Reset** prompt so active measurements are never mixed across configurations.
+- **Collapsed Advanced Settings:** Optionally adjust *Road length*, *Fast max speed*, *Slow max speed*, and *Random seed*.
+- **Collapsed Space–Time Diagram:** Expand below the main simulation stage to observe vehicle trajectories moving left-to-right and backward-moving congestion waves over time (colorable by speed or vehicle class).
 
-### 2. Analysis Page
-Provides simple one-click access to three scientific analyses using sensible defaults (computed live by the Python engine in a background worker with progress tracking, cancellation, and laptop safety limits):
-- **Density vs. Traffic Flow:** Fundamental diagram & speed–density sweeps across multiple random-braking levels with $\pm 1\text{ SEM}$ error bars.
-- **Slow Vehicles vs. Traffic Flow:** Controlled 0%–100% slow-vehicle proportion sweep showing moving-bottleneck effects.
-- **Mathematical Verification:** Compares deterministic ($p = 0$) steady-state simulations against exact $J(\rho) = \min(\rho v_{\max}, 1 - \rho)$ and reports critical density, max numerical error, `VERIFIED PASS` status, and a residual plot.
-- **Plain-English Interpretation & Collapsed Details:** Each completed analysis displays a concise, data-derived plain-English summary above the charts while keeping the full numerical data table collapsed under **Detailed Numerical Table** by default.
-- **Collapsed Advanced Settings & Exports:** Customize warm-up duration, measurement steps, repetitions $R$, base seed, sweep grids, or run a custom **Parameter Sensitivity** sweep (`max_speed`, `slowdown_prob`, `road_length`). Every completed run supports one-click **Export PNG**, **Export CSV**, and **Export JSON**.
-
-### 3. About Model Dialog
-Click **About Model** in the top bar for a concise explanation of the conceptual model, four simultaneous update rules, periodic boundaries, stop-and-go waves, units, limitations, and provisional Nagel–Schreckenberg status.
-
----
-
-## Running Simulations via CLI (Optional)
-
-Single stochastic run with ASCII space-time snapshot:
-
-```bash
-python -m traffic_sim.cli \
-  --road-length 60 --density 0.25 --max-speed 5 --slowdown-prob 0.3 \
-  --warmup-steps 100 --steps 200 --seed 42 --show-space-time 10
-```
-
-Preliminary controlled slow-vehicle sweep (0%, 10%, 25%, 50%, 75%, 100%):
-
-```bash
-python -m traffic_sim.cli \
-  --compare-slow-fractions --road-length 400 --density 0.15 \
-  --max-speed 5 --slow-max-speed 3 --slowdown-prob 0.30 \
-  --warmup-steps 1000 --steps 1000 --runs 30 --seed 2026
-```
+### 2. Research Results Page
+Loads the precomputed experimental evidence directly from `research/data/aggregated/` and organizes the study into three research areas:
+1. **Traffic Density and Random Braking (Experiments A & B):** Flow–density and speed–density curves ($p = 0.0\text{–}0.4$) alongside braking sensitivity across light, moderate, and heavy traffic.
+2. **Effects of Slow Vehicles (Experiment C):** Controlled replacement of fast vehicles with slow vehicles at fixed total vehicle count $N$ across four densities.
+3. **Mathematical Correctness and Reliability (Experiments D, E, & F):** Exact deterministic verification ($p = 0$), warm-up convergence, independent-run uncertainty vs. correlated single-run bias, road-length justification ($L = 300$), and a one-click **Run Live Verification** check computed live in the current session.
 
 ---
 
-## Reproducing Phase 4 Scientific Experiments
+## Summary of Research Results
 
-All six research experiments (Fundamental Diagram, Stochastic Sensitivity, Heterogeneous Traffic, Mathematical Verification, Numerical Convergence, and Finite-Size Sensitivity), raw & aggregated CSV/JSON datasets, Markdown tables, and 300 DPI PNG + vector PDF figures can be regenerated offline with a single command:
+All baseline research experiments use $L = 300$ cells ($2.25\text{ km}$), $v_{\max,\text{fast}} = 5$, $v_{\max,\text{slow}} = 3$, and $R = 30$ independent seeded runs per stochastic condition (95% Student-$t$ confidence intervals):
+
+- **Density and Capacity (Experiment A):** Deterministic flow ($p = 0$) peaks exactly at $J_{\max} = 0.8333\text{ veh/step}$ ($3{,}000\text{ veh/h}$) at critical density $\rho_c = 1/6 \approx 0.167$. Adding random braking cuts peak flow sharply ($-32.4\%$ at $p = 0.2$; $-49.4\%$ at $p = 0.4$) and shifts breakdown to lower densities.
+- **Regime-Dependent Braking Sensitivity (Experiment B):** Moderate traffic ($\rho = 0.20$) loses $45.4\%$ of its flow as $p$ increases from $0$ to $0.30$ and drops below light-traffic flow near $p \approx 0.40$; light traffic ($\rho = 0.08$) stays resilient until high braking; heavy traffic ($\rho = 0.50$) is already limited by tight vehicle gaps.
+- **Moving Bottlenecks from Slow Vehicles (Experiment C):** Because overtaking is prohibited on a single lane, replacing just $10\%$ of fast vehicles with slow vehicles (holding total count $N$ constant) cuts light-traffic flow by $-42.3\%$ ($\rho = 0.067, N = 20$), capturing nearly the full drop to $100\%$ slow. In heavy traffic ($\rho = 0.40, N = 120$), spacing already keeps average speed below $1\text{ cell/step}$, so flow changes by only $-0.3\%$.
+- **Verification and Reliability (Experiments D, E, & F):** All $58 / 58$ deterministic test cases match exact $J(\rho) = \min(\rho v_{\max}, 1 - \rho)$ to float64 machine precision ($\le 2.22 \times 10^{-16}$). Warm-up of $600$ steps ($2L$) eliminates clustered-start transient bias; $R = 30$ independent runs avoid the $5.2\times$ uncertainty underestimation caused by temporal autocorrelation ($r_1 \approx 0.88$); and $L = 300$ agrees with $L = 1{,}000$ within $0.19\%$ while keeping all study densities and slow shares exact integer vehicle counts.
+
+---
+
+## Reproducing Experiments and Figures
+
+### Regenerate All Six Experiments (Raw Data, Aggregated Summaries, Tables, v1.0.0 Figures)
 
 ```bash
 source .venv/bin/activate
 python research/run_all_experiments.py
 ```
 
-See [research/INDEX.md](research/INDEX.md) for the complete inventory of generated artifacts, methodology, findings, verification results, and limitations.
+### Regenerate Revised Publication Figures (`research/figures/paper_v2/`)
+
+```bash
+source .venv/bin/activate
+python research/generate_paper_figures.py
+```
+
+### Optional Command-Line Simulation Runner
+
+```bash
+python -m traffic_sim.cli \
+  --road-length 80 --density 0.20 --max-speed 5 --slowdown-prob 0.25 \
+  --warmup-steps 100 --steps 200 --seed 42 --show-space-time 10
+```
 
 ---
 
@@ -199,25 +150,28 @@ Or without activating the virtual environment:
 .venv/bin/pytest -v
 ```
 
-`pyproject.toml` configures `pythonpath = ["."]` so `pytest` discovers both `traffic_sim` and `web` directly.
+The test suite verifies Nagel–Schreckenberg update rules, conservation invariants, collision prevention, heterogeneous class behavior, exact deterministic theory, serialization safety, web API endpoints, UI simplification & theme safeguards, publication figure integrity, and targeted reproduction against the authoritative v1.0.0 datasets.
 
 ---
 
-## Troubleshooting
+## Scientific Assumptions and Limitations
 
-- **Port 5000 already in use (common on macOS due to AirPlay Receiver):** Start the app on another local port with `python app.py --port 5050` and open `http://127.0.0.1:5050`.
-- **Matplotlib cache warning in restricted directories:** Set a writable cache directory via `MPLCONFIGDIR=/tmp/matplotlib python app.py`.
-- **Experiment rejected with HTTP 400 ("workload exceeds safety limit"):** Reduce the number of grid points, repetitions $R$, warm-up steps, or measurement steps so `conditions × runs × (warmup + steps) <= 2,500,000`.
-- **Experiment rejected with HTTP 409 ("Another experiment is already running"):** Wait for the active experiment to finish or click **Cancel** before launching a new run.
+1. **No empirical real-world validation:** Computational verification confirms accuracy relative to model equations, not calibration against real highway detector data.
+2. **Single-lane geometry without overtaking:** Passing is forbidden, so slow vehicles create strict moving bottlenecks and larger capacity drops than on multi-lane highways.
+3. **Uniform cell footprint and braking probability:** Both vehicle classes occupy one $7.5\text{ m}$ cell and share the same random braking probability $p$.
+4. **Coarse space–time discretization:** $7.5\text{ m}$ cells and $1\text{ s}$ steps approximate continuous acceleration, reaction times, and braking coarsely; the closed ring omits ramps, intersections, and road grade.
+5. **Textbook reference scope:** Model selection was refined in consultation with the course professor; because the text of Gordon & Guilfoos (2017), Chapter 14 is not archived in this repository, exact equation-by-equation comparison against the textbook text is outside the repository artifacts.
 
 ---
 
-## Model Limitations
+## Supporting Research Documentation
 
-1. **Textbook alignment unresolved:** The Nagel–Schreckenberg model remains provisional pending direct verification against Gordon & Guilfoos (2017), Chapter 14.
-2. **Idealized single lane without overtaking:** Passing is forbidden; slow vehicles act as strict moving bottlenecks, producing stronger flow reductions than on multi-lane highways.
-3. **Uniform vehicle length & slowdown noise:** Fast and slow classes share identical cell length ($7.5\text{ m}$) and randomization probability $p$.
-4. **Discrete space and time:** $7.5\text{ m}$ cells and $1\text{ s}$ steps approximate continuous vehicle acceleration and human reaction time coarsely.
-5. **No empirical real-world validation:** Mathematical verification confirms code accuracy against model equations and invariants, not calibration against real highway detector data.
+Detailed technical and research documentation is kept separately from this introductory guide:
 
-See [docs/mathematical_audit.md](docs/mathematical_audit.md) for the complete mathematical audit and implementation notes.
+- [research/INDEX.md](research/INDEX.md) — Catalog of all raw/aggregated datasets, tables, and figures.
+- [research/METHODOLOGY.md](research/METHODOLOGY.md) — Experimental design, seed hierarchy, and statistical estimators.
+- [research/FINDINGS.md](research/FINDINGS.md) — Full numerical findings for Experiments A–C and space–time regimes.
+- [research/VERIFICATION_AND_CONVERGENCE.md](research/VERIFICATION_AND_CONVERGENCE.md) — Detailed report for Experiments D, E, and F.
+- [research/LIMITATIONS.md](research/LIMITATIONS.md) — Complete scientific, modeling, and statistical limitations.
+- [docs/mathematical_audit.md](docs/mathematical_audit.md) — Mathematical specification, units, and hardening audit.
+- [docs/paper_revision_handoff.md](docs/paper_revision_handoff.md) — Handoff guide for updating the ACM research paper.

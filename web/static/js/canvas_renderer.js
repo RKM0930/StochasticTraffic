@@ -1,28 +1,58 @@
-/* HTML5 Canvas scientific visualization renderers (HiDPI-aware).
- * Renders strictly the exact vehicle positions, speeds, classes, and histories
- * returned by the Python Nagel-Schreckenberg engine.
+/* HiDPI HTML5 Canvas renderers for Stochastic Traffic Flow.
+ * Strictly visualizes exact simulation states and authoritative research data
+ * returned by the Python backend. Reads all colors from CSS custom properties
+ * so Light and Dark themes stay synchronized without mutating simulation state.
  */
 
 window.TrafficRenderer = (function () {
   "use strict";
 
-  const SPEED_COLORS = {
-    stop: "#dc2626",
-    low: "#d97706",
-    mid: "#0284c7",
-    high: "#16a34a",
-  };
+  const MARKERS = ["circle", "square", "triangle", "diamond", "inv-triangle"];
 
-  const CLASS_COLORS = {
-    fast: "#1d4ed8",
-    slow: "#d97706",
-  };
+  function getThemeTokens() {
+    const cs = getComputedStyle(document.documentElement);
+    const get = (name, fallback) => {
+      const val = cs.getPropertyValue(name);
+      return val ? val.trim() : fallback;
+    };
+    return {
+      vStop: get("--v-stop", "#c82829"),
+      vLow: get("--v-low", "#c87400"),
+      vMid: get("--v-mid", "#0b74b8"),
+      vHigh: get("--v-high", "#1b873f"),
+      classFast: get("--class-fast", "#1e4fa3"),
+      classSlow: get("--class-slow", "#c87400"),
+      road: get("--canvas-road", "#eceff4"),
+      roadEdge: get("--canvas-road-edge", "#bcc5d2"),
+      cellTick: get("--canvas-cell-tick", "#d5dce6"),
+      seam: get("--canvas-seam", "#1e4fa3"),
+      arrow: get("--canvas-arrow", "#7b8798"),
+      slowStroke: get("--canvas-slow-stroke", "#111827"),
+      fastStroke: get("--canvas-fast-stroke", "rgba(17, 24, 39, 0.30)"),
+      stopRing: get("--canvas-stop-ring", "#7f1d1d"),
+      plotBg: get("--canvas-plot-bg", "#fbfcfd"),
+      grid: get("--canvas-grid", "#e2e7ee"),
+      axis: get("--canvas-axis", "#98a4b5"),
+      text: get("--canvas-text", "#141920"),
+      muted: get("--canvas-muted", "#5a6678"),
+      surface: get("--surface", "#ffffff"),
+      border: get("--border", "#dfe3e8"),
+      series: [
+        get("--series-0", "#1e4fa3"),
+        get("--series-1", "#c86d0a"),
+        get("--series-2", "#0f766e"),
+        get("--series-3", "#b42318"),
+        get("--series-4", "#6d28d9"),
+      ],
+      seriesRef: get("--series-ref", "#475569"),
+    };
+  }
 
-  function colorForSpeed(speed) {
-    if (speed <= 0) return SPEED_COLORS.stop;
-    if (speed <= 2) return SPEED_COLORS.low;
-    if (speed <= 4) return SPEED_COLORS.mid;
-    return SPEED_COLORS.high;
+  function colorForSpeed(speed, tokens) {
+    if (speed <= 0) return tokens.vStop;
+    if (speed <= 2) return tokens.vLow;
+    if (speed <= 4) return tokens.vMid;
+    return tokens.vHigh;
   }
 
   function prepareCanvas(canvas) {
@@ -41,51 +71,48 @@ window.TrafficRenderer = (function () {
     return { ctx, width: cssWidth, height: cssHeight };
   }
 
-  /* Render dominant circular periodic road and return hit-test targets for hover inspection. */
+  /* ==================== Circular Periodic Road ==================== */
   function renderCircularRing(canvas, state) {
     const { ctx, width, height } = prepareCanvas(canvas);
     ctx.clearRect(0, 0, width, height);
 
-    if (!state || !state.snapshot) {
-      return [];
-    }
+    if (!state || !state.snapshot) return;
 
+    const T = getThemeTokens();
     const snap = state.snapshot;
     const L = snap.road_length;
     const positions = snap.positions || [];
     const speeds = snap.speeds || [];
     const classes = snap.vehicle_classes || [];
-    const maxSpeeds = snap.vehicle_max_speeds || [];
-    const gaps = snap.gaps || [];
 
     const cx = width / 2;
-    const cy = height / 2 + 4;
-    const radius = Math.max(56, Math.min(width, height) * 0.40);
-    const trackWidth = Math.max(20, Math.min(34, radius * 0.22));
+    const cy = height / 2 + 8;
+    const radius = Math.max(54, Math.min(width * 0.41, (height - 26) * 0.42));
+    const trackWidth = Math.max(18, Math.min(34, radius * 0.22));
 
-    // Clean roadbed ring
+    // Roadbed ring
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = "#eef2f6";
+    ctx.strokeStyle = T.road;
     ctx.lineWidth = trackWidth;
     ctx.stroke();
 
-    // Subtle outer and inner edges
+    // Outer and inner road edges
     ctx.beginPath();
     ctx.arc(cx, cy, radius + trackWidth / 2, 0, Math.PI * 2);
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = T.roadEdge;
+    ctx.lineWidth = 1.2;
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(cx, cy, radius - trackWidth / 2, 0, Math.PI * 2);
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = T.roadEdge;
+    ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Cell dividers around the ring
+    // Cell boundary ticks (subsampled cleanly for long roads)
     const tickStep = L <= 120 ? 1 : Math.ceil(L / 120);
-    ctx.strokeStyle = "#dce3ec";
+    ctx.strokeStyle = T.cellTick;
     ctx.lineWidth = 0.8;
     for (let c = 0; c < L; c += tickStep) {
       const angle = -Math.PI / 2 + (c / L) * Math.PI * 2;
@@ -97,32 +124,32 @@ window.TrafficRenderer = (function () {
       ctx.stroke();
     }
 
-    // Discreet periodic boundary marker at top (cell 0 / L)
+    // Periodic boundary marker at 12 o'clock (Cell 0)
     const zeroAngle = -Math.PI / 2;
     const seamIn = radius - trackWidth / 2 - 4;
     const seamOut = radius + trackWidth / 2 + 5;
     ctx.beginPath();
     ctx.moveTo(cx + seamIn * Math.cos(zeroAngle), cy + seamIn * Math.sin(zeroAngle));
     ctx.lineTo(cx + seamOut * Math.cos(zeroAngle), cy + seamOut * Math.sin(zeroAngle));
-    ctx.strokeStyle = "#1d4ed8";
+    ctx.strokeStyle = T.seam;
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = "#64748b";
+    ctx.fillStyle = T.muted;
     ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
-    ctx.fillText("Loop start (0)", cx, cy - seamOut - 3);
+    ctx.fillText("Cell 0 (loop seam)", cx, cy - seamOut - 3);
 
-    // Subtle clockwise travel arrow inside the ring
-    const arrowR = radius - trackWidth / 2 - 16;
-    if (arrowR > 26) {
-      const aStart = -Math.PI / 2 + 0.22;
-      const aEnd = -Math.PI / 2 + 0.78;
+    // Clear clockwise movement direction arc inside ring
+    const arrowR = radius - trackWidth / 2 - 15;
+    if (arrowR > 28) {
+      const aStart = -Math.PI / 2 + 0.20;
+      const aEnd = -Math.PI / 2 + 0.88;
       ctx.beginPath();
       ctx.arc(cx, cy, arrowR, aStart, aEnd);
-      ctx.strokeStyle = "#94a3b8";
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = T.arrow;
+      ctx.lineWidth = 1.5;
       ctx.stroke();
 
       const tipX = cx + arrowR * Math.cos(aEnd);
@@ -130,43 +157,43 @@ window.TrafficRenderer = (function () {
       const tanAngle = aEnd + Math.PI / 2;
       ctx.beginPath();
       ctx.moveTo(tipX, tipY);
-      ctx.lineTo(tipX - 6.5 * Math.cos(tanAngle - 0.5), tipY - 6.5 * Math.sin(tanAngle - 0.5));
-      ctx.lineTo(tipX - 6.5 * Math.cos(tanAngle + 0.5), tipY - 6.5 * Math.sin(tanAngle + 0.5));
+      ctx.lineTo(tipX - 7 * Math.cos(tanAngle - 0.48), tipY - 7 * Math.sin(tanAngle - 0.48));
+      ctx.lineTo(tipX - 7 * Math.cos(tanAngle + 0.48), tipY - 7 * Math.sin(tanAngle + 0.48));
       ctx.closePath();
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = T.arrow;
       ctx.fill();
     }
 
-    // Calm center summary
+    // Calm center readout
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = "#111827";
-    ctx.font = "600 18px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillText(`Step ${snap.step}`, cx, cy - 10);
+    ctx.fillStyle = T.text;
+    ctx.font = "600 17px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText(`Step ${snap.step}`, cx, cy - 12);
 
-    ctx.fillStyle = "#6b7280";
-    ctx.font = "500 12.5px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillStyle = T.muted;
+    ctx.font = "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
     const roadMeters = Math.round(L * 7.5);
-    ctx.fillText(`${L} cells (${roadMeters} m loop)`, cx, cy + 12);
+    ctx.fillText(`${L} cells (${roadMeters.toLocaleString()} m)`, cx, cy + 9);
 
+    ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
     if (positions.length === 0) {
-      ctx.fillStyle = "#6b7280";
-      ctx.font = "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText("Empty road", cx, cy + 34);
-      return [];
+      ctx.fillText("Empty road", cx, cy + 28);
+      return;
     }
+    ctx.fillText("Clockwise motion \u21BB", cx, cy + 28);
 
-    // Generous, classroom-legible vehicle markers
+    // Scale vehicle markers cleanly with road length so dense rings remain readable
     const cellArc = (2 * Math.PI * radius) / L;
-    const carLen = Math.max(5, Math.min(18, cellArc * 0.80));
-    const carThick = Math.max(7, Math.min(14, trackWidth * 0.54));
-    const hitTargets = [];
+    const carLen = Math.max(2.6, Math.min(18, cellArc * 0.82));
+    const carThick = Math.max(6, Math.min(14, trackWidth * 0.56));
+    const slowSide = Math.max(4.5, Math.min(15, Math.max(carLen, carThick * 0.9)));
 
     for (let i = 0; i < positions.length; i++) {
       const cell = positions[i];
       const v = speeds[i];
-      const cls = classes[i] || 0;
-      const isSlow = cls === 1;
+      const isSlow = (classes[i] || 0) === 1;
+      const isStopped = v === 0;
       const angle = -Math.PI / 2 + ((cell + 0.5) / L) * Math.PI * 2;
       const vx = cx + radius * Math.cos(angle);
       const vy = cy + radius * Math.sin(angle);
@@ -174,71 +201,67 @@ window.TrafficRenderer = (function () {
       ctx.save();
       ctx.translate(vx, vy);
       ctx.rotate(angle + Math.PI / 2);
-
-      ctx.fillStyle = colorForSpeed(v);
+      ctx.fillStyle = colorForSpeed(v, T);
 
       if (isSlow) {
-        const side = Math.max(9, Math.min(15, Math.max(carLen, carThick)));
-        ctx.fillRect(-side / 2, -side / 2, side, side);
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(-side / 2, -side / 2, side, side);
-        if (side >= 11) {
+        const w = Math.min(slowSide, Math.max(3.2, cellArc * 0.92));
+        const h = Math.max(w, Math.min(15, trackWidth * 0.62));
+        ctx.fillRect(-w / 2, -h / 2, w, h);
+        ctx.strokeStyle = T.slowStroke;
+        ctx.lineWidth = w >= 8 ? 1.8 : 1.1;
+        ctx.strokeRect(-w / 2, -h / 2, w, h);
+        ctx.restore();
+
+        // Keep the "S" label upright at every clock angle around the ring
+        if (w >= 10 && h >= 10) {
+          ctx.save();
           ctx.fillStyle = "#ffffff";
           ctx.font = "700 8.5px -apple-system, BlinkMacSystemFont, sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText("S", 0, 0.5);
+          ctx.fillText("S", vx, vy + 0.5);
+          ctx.restore();
         }
+        continue;
       } else {
         const halfL = carLen / 2;
         const halfT = carThick / 2;
-        const r = Math.min(4, halfT * 0.75);
+        const r = Math.min(3.5, halfL * 0.7, halfT * 0.7);
         ctx.beginPath();
-        ctx.roundRect(-halfL, -halfT, carLen, carThick, r);
+        if (typeof ctx.roundRect === "function") {
+          ctx.roundRect(-halfL, -halfT, carLen, carThick, r);
+        } else {
+          ctx.rect(-halfL, -halfT, carLen, carThick);
+        }
         ctx.fill();
-        ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
-        ctx.lineWidth = 0.85;
+        ctx.strokeStyle = isStopped ? T.stopRing : T.fastStroke;
+        ctx.lineWidth = isStopped ? 1.3 : 0.8;
         ctx.stroke();
       }
       ctx.restore();
-
-      hitTargets.push({
-        index: i,
-        cell,
-        speed: v,
-        maxSpeed: maxSpeeds[i],
-        gap: gaps[i],
-        vehicleClass: isSlow ? "Slow vehicle" : "Fast car",
-        x: vx,
-        y: vy,
-        hitRadius: Math.max(10, carLen * 0.85),
-      });
     }
-
-    return hitTargets;
   }
 
-  /* Render bounded Space-Time diagram (x = cell 0..L-1, y = step t newest at bottom). */
+  /* ==================== Space-Time Diagram ==================== */
   function renderSpaceTimeDiagram(canvas, state, colorMode) {
     const { ctx, width, height } = prepareCanvas(canvas);
     ctx.clearRect(0, 0, width, height);
 
-    if (!state || !state.space_time || state.space_time.length === 0) {
-      return;
-    }
+    if (!state || !state.space_time || state.space_time.length === 0) return;
 
+    const T = getThemeTokens();
     const rows = state.space_time;
     const L = state.snapshot.road_length;
-    const padLeft = 44;
-    const padRight = 10;
+
+    const padLeft = 58;
+    const padRight = 14;
     const padTop = 10;
-    const padBottom = 26;
+    const padBottom = 38;
 
     const plotW = Math.max(1, width - padLeft - padRight);
     const plotH = Math.max(1, height - padTop - padBottom);
 
-    ctx.fillStyle = "#f8fafc";
+    ctx.fillStyle = T.plotBg;
     ctx.fillRect(padLeft, padTop, plotW, plotH);
 
     const maxRows = state.space_time_capacity || 150;
@@ -256,9 +279,9 @@ window.TrafficRenderer = (function () {
         const speed = roadGrid[c];
         if (speed < 0) continue;
         if (colorMode === "class") {
-          ctx.fillStyle = classGrid[c] === 1 ? CLASS_COLORS.slow : CLASS_COLORS.fast;
+          ctx.fillStyle = classGrid[c] === 1 ? T.classSlow : T.classFast;
         } else {
-          ctx.fillStyle = colorForSpeed(speed);
+          ctx.fillStyle = colorForSpeed(speed, T);
         }
         ctx.fillRect(
           padLeft + c * cellW,
@@ -269,33 +292,53 @@ window.TrafficRenderer = (function () {
       }
     }
 
-    ctx.strokeStyle = "#cbd5e1";
+    // Plot border
+    ctx.strokeStyle = T.axis;
     ctx.lineWidth = 1;
     ctx.strokeRect(padLeft, padTop, plotW, plotH);
 
-    ctx.fillStyle = "#64748b";
-    ctx.font = "500 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.textAlign = "left";
+    // X-axis ticks and label (Road Position)
+    ctx.fillStyle = T.muted;
+    ctx.font = "500 10px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textBaseline = "top";
-    ctx.fillText("0", padLeft, padTop + plotH + 6);
+    ctx.textAlign = "left";
+    ctx.fillText("0", padLeft, padTop + plotH + 5);
     ctx.textAlign = "center";
-    ctx.fillText(`${Math.floor(L / 2)}`, padLeft + plotW / 2, padTop + plotH + 6);
+    ctx.fillText(`${Math.floor(L / 2)}`, padLeft + plotW / 2, padTop + plotH + 5);
     ctx.textAlign = "right";
-    ctx.fillText(`${L - 1}`, padLeft + plotW, padTop + plotH + 6);
+    ctx.fillText(`${L - 1}`, padLeft + plotW, padTop + plotH + 5);
 
+    ctx.fillStyle = T.text;
+    ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Road Position (cell index, 0 \u2192 L\u22121)", padLeft + plotW / 2, padTop + plotH + 20);
+
+    // Y-axis ticks and rotated label (Time)
     const firstStep = rows[0].step;
     const lastStep = rows[rows.length - 1].step;
+    ctx.fillStyle = T.muted;
+    ctx.font = "500 10px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textAlign = "right";
     ctx.textBaseline = "top";
-    ctx.fillText(`t=${firstStep}`, padLeft - 6, padTop);
-    ctx.textBaseline = "bottom";
-    const lastY = Math.min(padTop + plotH, padTop + rows.length * rowH);
+    ctx.fillText(`${firstStep}`, padLeft - 6, padTop);
     if (lastStep !== firstStep) {
-      ctx.fillText(`t=${lastStep}`, padLeft - 6, Math.max(padTop + 14, lastY));
+      const lastY = Math.min(padTop + plotH, padTop + rows.length * rowH);
+      ctx.textBaseline = "bottom";
+      ctx.fillText(`${lastStep}`, padLeft - 6, Math.max(padTop + 14, lastY));
     }
 
+    ctx.save();
+    ctx.translate(14, padTop + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = T.text;
+    ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Time (step \u2193)", 0, 0);
+    ctx.restore();
+
     if (state.snapshot.num_vehicles === 0) {
-      ctx.fillStyle = "#6b7280";
+      ctx.fillStyle = T.muted;
       ctx.font = "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -303,110 +346,385 @@ window.TrafficRenderer = (function () {
     }
   }
 
-  /* Render bounded historical line graph (skips null / undefined values cleanly). */
-  function renderLineChart(canvas, history, field, options) {
+  /* ==================== Scientific XY Plot Renderer ==================== */
+  function drawMarker(ctx, shape, x, y, r, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    if (shape === "square") {
+      ctx.rect(x - r, y - r, r * 2, r * 2);
+    } else if (shape === "triangle") {
+      ctx.moveTo(x, y - r * 1.15);
+      ctx.lineTo(x + r * 1.1, y + r * 0.95);
+      ctx.lineTo(x - r * 1.1, y + r * 0.95);
+      ctx.closePath();
+    } else if (shape === "inv-triangle") {
+      ctx.moveTo(x, y + r * 1.15);
+      ctx.lineTo(x + r * 1.1, y - r * 0.95);
+      ctx.lineTo(x - r * 1.1, y - r * 0.95);
+      ctx.closePath();
+    } else if (shape === "diamond") {
+      ctx.moveTo(x, y - r * 1.15);
+      ctx.lineTo(x + r * 1.15, y);
+      ctx.lineTo(x, y + r * 1.15);
+      ctx.lineTo(x - r * 1.15, y);
+      ctx.closePath();
+    } else {
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
+
+  function linearTicks(minVal, maxVal, count) {
+    const span = maxVal - minVal;
+    if (span <= 0) return [minVal];
+    const roughStep = span / Math.max(1, count);
+    const pow10 = Math.pow(10, Math.floor(Math.log10(roughStep)));
+    const norm = roughStep / pow10;
+    let niceStep;
+    if (norm <= 1.5) niceStep = 1 * pow10;
+    else if (norm <= 3) niceStep = 2 * pow10;
+    else if (norm <= 7) niceStep = 5 * pow10;
+    else niceStep = 10 * pow10;
+
+    const start = Math.ceil((minVal - 1e-12) / niceStep) * niceStep;
+    const ticks = [];
+    for (let v = start; v <= maxVal + 1e-12; v += niceStep) {
+      ticks.push(Math.abs(v) < 1e-12 ? 0 : Number(v.toPrecision(10)));
+    }
+    return ticks;
+  }
+
+  function logTicks(minVal, maxVal) {
+    const minExp = Math.floor(Math.log10(minVal));
+    const maxExp = Math.ceil(Math.log10(maxVal));
+    const ticks = [];
+    for (let e = minExp; e <= maxExp; e++) {
+      const val = Math.pow(10, e);
+      if (val >= minVal * 0.999 && val <= maxVal * 1.001) {
+        ticks.push(val);
+      }
+    }
+    if (ticks.length < 2) {
+      ticks.push(minVal, maxVal);
+    }
+    return ticks;
+  }
+
+  function formatTickDefault(val, isLog) {
+    if (isLog) {
+      const exp = Math.round(Math.log10(val));
+      if (Math.abs(val - Math.pow(10, exp)) / val < 1e-3) {
+        if (exp >= 0 && exp <= 3) return String(Math.round(val));
+        return `1e${exp}`;
+      }
+      return val < 0.01 ? val.toExponential(0) : String(Number(val.toPrecision(2)));
+    }
+    if (Math.abs(val) >= 100 || Math.abs(val - Math.round(val)) < 1e-9) {
+      return String(Math.round(val));
+    }
+    if (Math.abs(val) < 0.01) return val.toFixed(3);
+    return Number(val.toFixed(2)).toString();
+  }
+
+  /* Render a clean scientific 2D plot with series, error bars, guides, and legend. */
+  function renderXYPlot(canvas, spec) {
     const { ctx, width, height } = prepareCanvas(canvas);
     ctx.clearRect(0, 0, width, height);
 
-    const padLeft = 38;
-    const padRight = 8;
-    const padTop = 8;
-    const padBottom = 20;
-    const plotW = Math.max(1, width - padLeft - padRight);
-    const plotH = Math.max(1, height - padTop - padBottom);
+    const T = getThemeTokens();
+    const xLog = spec.xScale === "log";
+    const yLog = spec.yScale === "log";
 
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(padLeft, padTop, plotW, plotH);
+    const padLeft = spec.padLeft != null ? spec.padLeft : 54;
+    const padRight = spec.padRight != null ? spec.padRight : 14;
+    const padTop = spec.padTop != null ? spec.padTop : 14;
+    const padBottom = spec.padBottom != null ? spec.padBottom : 40;
 
-    const yMin = options.yMin != null ? options.yMin : 0;
-    const yMax = options.yMax != null ? options.yMax : 1;
-    const span = Math.max(1e-6, yMax - yMin);
+    const plotW = Math.max(10, width - padLeft - padRight);
+    const plotH = Math.max(10, height - padTop - padBottom);
 
-    ctx.strokeStyle = "#e5e7eb";
-    ctx.lineWidth = 0.8;
-    for (let k = 0; k <= 2; k++) {
-      const y = padTop + (k / 2) * plotH;
-      ctx.beginPath();
-      ctx.moveTo(padLeft, y);
-      ctx.lineTo(padLeft + plotW, y);
-      ctx.stroke();
-    }
+    ctx.fillStyle = T.plotBg;
+    ctx.fillRect(0, 0, width, height);
 
-    ctx.fillStyle = "#6b7280";
-    ctx.font = "500 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-    ctx.fillText(options.formatTick(yMax), padLeft - 4, padTop + 4);
-    ctx.fillText(options.formatTick((yMin + yMax) / 2), padLeft - 4, padTop + plotH / 2);
-    ctx.fillText(options.formatTick(yMin), padLeft - 4, padTop + plotH - 2);
+    const xMin = spec.xMin;
+    const xMax = spec.xMax;
+    const yMin = spec.yMin;
+    const yMax = spec.yMax;
 
-    ctx.strokeStyle = "#d1d5db";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(padLeft, padTop, plotW, plotH);
-
-    if (!history || history.length === 0) {
-      ctx.fillStyle = "#9ca3af";
-      ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("Start simulation to record history", padLeft + plotW / 2, padTop + plotH / 2);
-      return;
-    }
-
-    const validPoints = [];
-    for (let i = 0; i < history.length; i++) {
-      const val = history[i][field];
-      if (val !== null && val !== undefined && Number.isFinite(val)) {
-        validPoints.push({ idx: i, step: history[i].step, val });
+    const mapX = (x) => {
+      if (xLog) {
+        return padLeft + ((Math.log10(x) - Math.log10(xMin)) / (Math.log10(xMax) - Math.log10(xMin))) * plotW;
       }
-    }
+      return padLeft + ((x - xMin) / (xMax - xMin)) * plotW;
+    };
 
-    if (validPoints.length === 0) {
-      ctx.fillStyle = "#9ca3af";
-      ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("Not applicable (empty road)", padLeft + plotW / 2, padTop + plotH / 2);
-      return;
-    }
+    const mapY = (y) => {
+      if (yLog) {
+        return padTop + plotH - ((Math.log10(y) - Math.log10(yMin)) / (Math.log10(yMax) - Math.log10(yMin))) * plotH;
+      }
+      return padTop + plotH - ((y - yMin) / (yMax - yMin)) * plotH;
+    };
 
-    const denom = Math.max(1, history.length - 1);
+    const xTicks = spec.xTicks || (xLog ? logTicks(xMin, xMax) : linearTicks(xMin, xMax, 5));
+    const yTicks = spec.yTicks || (yLog ? logTicks(yMin, yMax) : linearTicks(yMin, yMax, 4));
+
+    // Grid lines
+    ctx.strokeStyle = T.grid;
+    ctx.lineWidth = 0.8;
+    ctx.setLineDash([3, 3]);
+    xTicks.forEach((xv) => {
+      const px = mapX(xv);
+      if (px < padLeft - 1 || px > padLeft + plotW + 1) return;
+      ctx.beginPath();
+      ctx.moveTo(px, padTop);
+      ctx.lineTo(px, padTop + plotH);
+      ctx.stroke();
+    });
+    yTicks.forEach((yv) => {
+      const py = mapY(yv);
+      if (py < padTop - 1 || py > padTop + plotH + 1) return;
+      ctx.beginPath();
+      ctx.moveTo(padLeft, py);
+      ctx.lineTo(padLeft + plotW, py);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    // Vertical reference guides
+    (spec.vGuides || []).forEach((guide) => {
+      const gx = mapX(guide.x);
+      if (gx < padLeft || gx > padLeft + plotW) return;
+      ctx.save();
+      ctx.strokeStyle = T.seriesRef;
+      ctx.lineWidth = 1.05;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(gx, padTop);
+      ctx.lineTo(gx, padTop + plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (guide.label) {
+        ctx.fillStyle = T.muted;
+        ctx.font = "500 9.5px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.textAlign = guide.align || "left";
+        ctx.textBaseline = "top";
+        const offset = guide.align === "right" ? -4 : 4;
+        ctx.fillText(guide.label, gx + offset, padTop + (guide.yOffset || 4));
+      }
+      ctx.restore();
+    });
+
+    // Clip to plot area for data series
+    ctx.save();
     ctx.beginPath();
-    ctx.strokeStyle = options.color || "#1d4ed8";
-    ctx.lineWidth = 1.7;
-    for (let p = 0; p < validPoints.length; p++) {
-      const pt = validPoints[p];
-      const x = padLeft + (history.length === 1 ? plotW / 2 : (pt.idx / denom) * plotW);
-      const norm = Math.max(0, Math.min(1, (pt.val - yMin) / span));
-      const y = padTop + plotH - norm * plotH;
-      if (p === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
+    ctx.rect(padLeft - 2, padTop - 2, plotW + 4, plotH + 4);
+    ctx.clip();
+
+    (spec.series || []).forEach((s, sIdx) => {
+      const color =
+        s.color === "ref"
+          ? T.seriesRef
+          : s.colorIndex != null
+          ? T.series[s.colorIndex % T.series.length]
+          : T.series[sIdx % T.series.length];
+      const marker = s.marker === false ? null : s.marker || MARKERS[sIdx % MARKERS.length];
+      const pts = s.points || [];
+      if (!pts.length) return;
+
+      // Line
+      if (!s.scatterOnly) {
+        ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = s.lineWidth || 1.7;
+        if (s.dashed) ctx.setLineDash([5, 3]);
+        let started = false;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          if (p.x == null || p.y == null || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+            started = false;
+            continue;
+          }
+          if ((xLog && p.x <= 0) || (yLog && p.y <= 0)) {
+            started = false;
+            continue;
+          }
+          const px = mapX(p.x);
+          const py = mapY(p.y);
+          if (!started) {
+            ctx.moveTo(px, py);
+            started = true;
+          } else {
+            ctx.lineTo(px, py);
+          }
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Error bars & markers
+      const r = s.markerSize || 3.3;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (p.x == null || p.y == null || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        if ((xLog && p.x <= 0) || (yLog && p.y <= 0)) continue;
+        const px = mapX(p.x);
+        const py = mapY(p.y);
+
+        if (p.yErr && p.yErr > 0 && !yLog) {
+          const yTop = mapY(p.y + p.yErr);
+          const yBot = mapY(p.y - p.yErr);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(px, yTop);
+          ctx.lineTo(px, yBot);
+          ctx.moveTo(px - 2.5, yTop);
+          ctx.lineTo(px + 2.5, yTop);
+          ctx.moveTo(px - 2.5, yBot);
+          ctx.lineTo(px + 2.5, yBot);
+          ctx.stroke();
+        }
+
+        if (marker) {
+          drawMarker(ctx, marker, px, py, r, color);
+        }
+      }
+    });
+    ctx.restore();
+
+    // Axes (left & bottom spines only)
+    ctx.strokeStyle = T.axis;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, padTop);
+    ctx.lineTo(padLeft, padTop + plotH);
+    ctx.lineTo(padLeft + plotW, padTop + plotH);
     ctx.stroke();
 
-    if (validPoints.length === 1) {
-      const pt = validPoints[0];
-      const x = padLeft + plotW / 2;
-      const norm = Math.max(0, Math.min(1, (pt.val - yMin) / span));
-      const y = padTop + plotH - norm * plotH;
-      ctx.beginPath();
-      ctx.arc(x, y, 3, 0, Math.PI * 2);
-      ctx.fillStyle = options.color || "#1d4ed8";
-      ctx.fill();
+    // Tick labels
+    const fmtX = spec.formatX || ((v) => formatTickDefault(v, xLog));
+    const fmtY = spec.formatY || ((v) => formatTickDefault(v, yLog));
+
+    ctx.fillStyle = T.muted;
+    ctx.font = "500 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    xTicks.forEach((xv) => {
+      const px = mapX(xv);
+      if (px < padLeft - 2 || px > padLeft + plotW + 2) return;
+      ctx.fillText(fmtX(xv), px, padTop + plotH + 5);
+    });
+
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    yTicks.forEach((yv) => {
+      const py = mapY(yv);
+      if (py < padTop - 2 || py > padTop + plotH + 2) return;
+      ctx.fillText(fmtY(yv), padLeft - 6, py);
+    });
+
+    // Axis titles
+    ctx.fillStyle = T.text;
+    ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
+    if (spec.xLabel) {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(spec.xLabel, padLeft + plotW / 2, height - 3);
+    }
+    if (spec.yLabel) {
+      ctx.save();
+      ctx.translate(13, padTop + plotH / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(spec.yLabel, 0, 0);
+      ctx.restore();
     }
 
-    ctx.fillStyle = "#6b7280";
-    ctx.font = "500 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.textBaseline = "top";
-    ctx.textAlign = "left";
-    ctx.fillText(`t=${history[0].step}`, padLeft, padTop + plotH + 4);
-    ctx.textAlign = "right";
-    ctx.fillText(`t=${history[history.length - 1].step}`, padLeft + plotW, padTop + plotH + 4);
+    // Compact legend box
+    const legendItems = (spec.series || [])
+      .map((s, sIdx) => ({
+        label: s.label,
+        dashed: Boolean(s.dashed),
+        scatterOnly: Boolean(s.scatterOnly),
+        marker: s.marker === false ? null : s.marker || MARKERS[sIdx % MARKERS.length],
+        color:
+          s.color === "ref"
+            ? T.seriesRef
+            : s.colorIndex != null
+            ? T.series[s.colorIndex % T.series.length]
+            : T.series[sIdx % T.series.length],
+      }))
+      .filter((item) => Boolean(item.label));
+
+    if (legendItems.length > 0) {
+      ctx.font = "500 9.5px -apple-system, BlinkMacSystemFont, sans-serif";
+      const lineH = 14;
+      const swatchW = 18;
+      let maxTextW = 0;
+      legendItems.forEach((item) => {
+        maxTextW = Math.max(maxTextW, ctx.measureText(item.label).width);
+      });
+      const boxW = Math.min(plotW - 16, swatchW + maxTextW + 18);
+      const boxH = legendItems.length * lineH + 10;
+
+      const pos = spec.legendPos || "top-right";
+      let bx = padLeft + plotW - boxW - 8;
+      let by = padTop + 8;
+      if (pos === "top-left") {
+        bx = padLeft + 8;
+        by = padTop + 8;
+      } else if (pos === "bottom-left") {
+        bx = padLeft + 8;
+        by = padTop + plotH - boxH - 8;
+      } else if (pos === "bottom-right") {
+        bx = padLeft + plotW - boxW - 8;
+        by = padTop + plotH - boxH - 8;
+      } else if (pos === "center-right") {
+        bx = padLeft + plotW - boxW - 8;
+        by = padTop + (plotH - boxH) / 2;
+      }
+
+      ctx.save();
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = T.surface;
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = T.border;
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(bx, by, boxW, boxH);
+
+      legendItems.forEach((item, idx) => {
+        const iy = by + 5 + idx * lineH + lineH / 2;
+        const sx = bx + 7;
+
+        if (!item.scatterOnly) {
+          ctx.beginPath();
+          ctx.strokeStyle = item.color;
+          ctx.lineWidth = 1.6;
+          if (item.dashed) ctx.setLineDash([4, 2.5]);
+          ctx.moveTo(sx, iy);
+          ctx.lineTo(sx + swatchW - 4, iy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        if (item.marker) {
+          drawMarker(ctx, item.marker, sx + (swatchW - 4) / 2, iy, 2.7, item.color);
+        }
+
+        ctx.fillStyle = T.text;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(item.label, sx + swatchW + 2, iy + 0.5);
+      });
+      ctx.restore();
+    }
   }
 
   return {
+    getThemeTokens,
     renderCircularRing,
     renderSpaceTimeDiagram,
-    renderLineChart,
+    renderXYPlot,
   };
 })();

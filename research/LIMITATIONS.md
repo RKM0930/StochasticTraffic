@@ -5,8 +5,8 @@ This document records the boundaries and limitations of the Phase 4 experimental
 ---
 
 ## 1. Academic / Curriculum Status
-1. **Unresolved Textbook Alignment (Provisional Model):**
-   The course project guidelines reference Chapter 14 (Section 14.3.7) of Gordon & Guilfoos (2017), *Introduction to Modeling and Simulation with MATLAB and Python*. Because that textbook chapter is not included in the supplied course PDFs, the **Nagel–Schreckenberg cellular automaton remains a provisional team-adopted model** pending explicit confirmation from the instructor.
+1. **Course Context & Textbook Reference:**
+   The course project guidelines reference Chapter 14 (Section 14.3.7) of Gordon & Guilfoos (2017), *Introduction to Modeling and Simulation with MATLAB and Python*. Following consultation with the course professor regarding project scope and model selection, the team proceeded with the single-lane **Nagel–Schreckenberg cellular automaton** and its two-class heterogeneous extension. Because the textbook chapter text is not archived in this repository, no line-by-line textbook parity claim or specific formal approval wording is recorded here.
 2. **No Empirical Real-World Validation:**
    All automated tests and Experiment D establish **computational verification** (faithfulness of the implementation to the discrete NaSch equations and analytical limits), **not empirical validation**. No loop-detector, trajectory (e.g., NGSIM), or field highway dataset was analyzed; therefore, quantitative real-world flow predictions (e.g., `veh/h` capacity figures) should be interpreted strictly as idealized model outputs under the standard 7.5 m / 1 s scaling.
 
