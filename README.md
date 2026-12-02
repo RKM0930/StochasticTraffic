@@ -4,7 +4,7 @@ An offline scientific traffic simulation and research presentation application b
 
 The system implements the single-lane circular **Nagel–Schreckenberg cellular automaton** with simultaneous vehicle updates, a two-class heterogeneous vehicle-speed extension (fast and slow vehicles without overtaking), reproducible NumPy random streams (`PCG64`), an intuitive two-page browser interface, precomputed multi-run research evidence, and an automated Pytest verification suite.
 
-> **Provisional Model Notice:** The Nagel–Schreckenberg cellular automaton is implemented provisionally as the team's selected traffic model while exact alignment with Gordon & Guilfoos (2017), Chapter 14 (*Introduction to Modeling and Simulation with MATLAB and Python*) remains academically unresolved. No claim of instructor approval is made.
+> **Model Scope & Course Context:** The single-lane Nagel–Schreckenberg cellular automaton (with a two-class heterogeneous vehicle-speed extension) is implemented as the project's stochastic traffic flow model following consultation with the course professor regarding project scope and model selection (associated with the Stochastic Model of Traffic topic in Gordon & Guilfoos, 2017, Chapter 14). Direct text from the textbook chapter is not archived in this repository.
 
 > **Computational Verification vs. Empirical Validation:** Automated tests and the verification checks confirm mathematical and computational correctness of the implementation against model invariants and the exact deterministic flow formula. No real-world highway traffic dataset is included; therefore, **no claim of empirical real-world validation is made**.
 
@@ -156,11 +156,11 @@ The test suite verifies Nagel–Schreckenberg update rules, conservation invaria
 
 ## Scientific Assumptions and Limitations
 
-1. **Unresolved textbook alignment:** The Nagel–Schreckenberg model remains provisional pending direct verification against Gordon & Guilfoos (2017), Chapter 14.
-2. **No empirical real-world validation:** Computational verification confirms accuracy relative to model equations, not calibration against real highway detector data.
-3. **Single-lane geometry without overtaking:** Passing is forbidden, so slow vehicles create strict moving bottlenecks and larger capacity drops than on multi-lane highways.
-4. **Uniform cell footprint and braking probability:** Both vehicle classes occupy one $7.5\text{ m}$ cell and share the same random braking probability $p$.
-5. **Coarse space–time discretization:** $7.5\text{ m}$ cells and $1\text{ s}$ steps approximate continuous acceleration, reaction times, and braking coarsely; the closed ring omits ramps, intersections, and road grade.
+1. **No empirical real-world validation:** Computational verification confirms accuracy relative to model equations, not calibration against real highway detector data.
+2. **Single-lane geometry without overtaking:** Passing is forbidden, so slow vehicles create strict moving bottlenecks and larger capacity drops than on multi-lane highways.
+3. **Uniform cell footprint and braking probability:** Both vehicle classes occupy one $7.5\text{ m}$ cell and share the same random braking probability $p$.
+4. **Coarse space–time discretization:** $7.5\text{ m}$ cells and $1\text{ s}$ steps approximate continuous acceleration, reaction times, and braking coarsely; the closed ring omits ramps, intersections, and road grade.
+5. **Textbook reference scope:** Model selection was refined in consultation with the course professor; because the text of Gordon & Guilfoos (2017), Chapter 14 is not archived in this repository, exact equation-by-equation comparison against the textbook text is outside the repository artifacts.
 
 ---
 

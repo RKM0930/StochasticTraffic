@@ -97,9 +97,9 @@ All six figures intended for the ACM manuscript are stored in `research/figures/
 
 ---
 
-## 6. Remaining Discrepancies & Unresolved Scientific Limitations
+## 6. Remaining Discrepancies & Scientific Limitations
 
-1. **Unresolved Textbook Alignment:** Alignment between the provisionally selected Nagel–Schreckenberg cellular automaton and Gordon & Guilfoos (2017), Chapter 14 (Section 14.3.7) remains unconfirmed because the textbook chapter text is not in the supplied course materials. Do **not** claim instructor approval or confirmed textbook parity in the paper.
+1. **Course Context & Textbook Reference:** The Nagel–Schreckenberg cellular automaton (with two-class heterogeneous speeds) was retained for the final study following consultation with the course professor regarding project scope and model selection. Do **not** fabricate specific instructor approval quotes or claim an archived line-by-line match against Gordon & Guilfoos (2017), Chapter 14 (Section 14.3.7), whose full text is not stored in this repository.
 2. **No Empirical Real-World Validation:** All verification checks (automated Pytest suite, Experiment D, and the live verification button) confirm *computational verification* against exact model equations—not *empirical validation* against real highway loop-detector or trajectory datasets.
 3. **Internal Legacy Docstrings / Tables:** Earlier Phase 1–4 internal docstrings and Markdown tables in `research/tables/` and `docs/mathematical_audit.md` retain the earlier draft's `Eq. (6)` / `Eq. (7)` numbering from `v1.0.0`. Because `research/data/`, `research/tables/`, and `traffic_sim/` were intentionally kept untouched to preserve `v1.0.0` reproducibility, keep track of the current paper's Equation (7) numbering when citing deterministic flow in Google Docs.
 4. **Idealized Model Boundaries:** Single lane with no overtaking, uniform $7.5\text{ m}$ cell size and shared $p$ across both vehicle classes, coarse $1\text{ s}$ discrete stepping, closed periodic ring without ramps/signals, and no velocity-dependent randomization (slow-to-start metastability).

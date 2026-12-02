@@ -1,7 +1,7 @@
 # Experimental Methodology — Phase 4 Scientific Study
 
 **Project:** A Stochastic Model of Traffic Flow: A Nagel–Schreckenberg Cellular Automaton Study  
-**Model Status:** Provisional Nagel–Schreckenberg cellular automaton (homogeneous baseline + two-class heterogeneous extension), pending confirmation against Gordon & Guilfoos (2017), Chapter 14.  
+**Model Context:** Single-lane Nagel–Schreckenberg cellular automaton (homogeneous baseline + two-class heterogeneous extension), retained for this study following consultation with the course professor regarding project scope and model selection (referencing the Stochastic Model of Traffic topic in Gordon & Guilfoos, 2017, Chapter 14).  
 **Scope:** Controlled computational experiments and mathematical verification. No empirical real-world highway dataset is used, and no empirical validation is claimed.
 
 ---
