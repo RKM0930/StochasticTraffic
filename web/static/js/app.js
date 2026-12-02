@@ -1,6 +1,5 @@
-/* Minimal Classroom UI Controller for Traffic Flow Simulator (Phase 3.1).
- * Delegates all simulation physics strictly to the Python Flask backend while
- * enforcing race-free sequential stepping, revision checks, and immediate slider usability.
+/* Simplified Simulation Controller, Theme Toggle, and Navigation.
+ * Delegates all traffic simulation mathematics strictly to the Python backend.
  */
 
 (function () {
@@ -9,15 +8,16 @@
   const API = window.TrafficAPI;
   const Renderer = window.TrafficRenderer;
 
+  const PLAYBACK_FPS = 6;
+
   let currentState = null;
   let currentRevision = 0;
-  let ringHitTargets = [];
   let spaceTimeMode = "speed";
-  let playbackFps = 6;
   let isPlaying = false;
   let isStepInFlight = false;
   let playTimerId = null;
   let activeAbortController = null;
+  let hasPendingEdits = false;
 
   function fmt(val, digits) {
     if (val === null || val === undefined || !Number.isFinite(val)) return "N/A";
@@ -35,107 +35,182 @@
     }
   }
 
-  function updatePlayButton() {
-    const btn = document.getElementById("btn-toggle-play");
-    const stepBtn = document.getElementById("btn-step-one");
-    const step = currentState && currentState.snapshot ? currentState.snapshot.step : 0;
-
-    if (isPlaying) {
-      btn.textContent = "Pause";
-    } else {
-      btn.textContent = step > 0 ? "Resume" : "Start";
+  /* ==================== Theme Manager ==================== */
+  function readStoredTheme() {
+    try {
+      const val = window.localStorage.getItem("st-theme");
+      return val === "light" || val === "dark" ? val : null;
+    } catch (_) {
+      return null;
     }
-    stepBtn.disabled = isPlaying;
+  }
+
+  function writeStoredTheme(theme) {
+    try {
+      window.localStorage.setItem("st-theme", theme);
+    } catch (_) {
+      // Ignore storage failures when localStorage is unavailable or blocked.
+    }
+  }
+
+  function updateThemeButton(theme) {
+    const btn = document.getElementById("btn-toggle-theme");
+    if (!btn) return;
+    const isDark = theme === "dark";
+    btn.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
+    btn.setAttribute("aria-pressed", isDark ? "true" : "false");
+    btn.title = isDark ? "Switch to light mode" : "Switch to dark mode";
+  }
+
+  function applyTheme(theme, persist) {
+    const resolved = theme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = resolved;
+    if (persist) {
+      writeStoredTheme(resolved);
+    }
+    updateThemeButton(resolved);
+    // Redraw all visible canvases with updated palette without touching simulation state.
+    renderCanvases();
+    if (window.TrafficResearch && typeof window.TrafficResearch.redraw === "function") {
+      window.TrafficResearch.redraw();
+    }
+  }
+
+  function setupTheme() {
+    const initial = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    updateThemeButton(initial);
+
+    const btn = document.getElementById("btn-toggle-theme");
+    if (btn) {
+      btn.addEventListener("click", () => {
+        const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+        applyTheme(next, true);
+      });
+    }
+
+    if (window.matchMedia) {
+      const media = window.matchMedia("(prefers-color-scheme: dark)");
+      const handleOsChange = (evt) => {
+        if (readStoredTheme() === null) {
+          applyTheme(evt.matches ? "dark" : "light", false);
+        }
+      };
+      if (typeof media.addEventListener === "function") {
+        media.addEventListener("change", handleOsChange);
+      } else if (typeof media.addListener === "function") {
+        media.addListener(handleOsChange);
+      }
+    }
+  }
+
+  /* ==================== Pending Parameter Guard ==================== */
+  function setPendingEdits(pending) {
+    hasPendingEdits = Boolean(pending);
+    document.getElementById("pending-reset-banner").classList.toggle("is-hidden", !hasPendingEdits);
+    document.getElementById("reinit-note").classList.toggle("is-hidden", hasPendingEdits);
+  }
+
+  function updateSliderLabels() {
+    const dPct = Number(document.getElementById("slider-density").value);
+    const bPct = Number(document.getElementById("slider-braking").value);
+    const sPct = Number(document.getElementById("slider-slow").value);
+
+    document.getElementById("label-density").textContent = `${dPct}% (\u03C1 = ${(dPct / 100).toFixed(2)})`;
+    document.getElementById("label-braking").textContent = `${bPct}% (p = ${(bPct / 100).toFixed(2)})`;
+    document.getElementById("label-slow").textContent = `${sPct}%`;
   }
 
   function syncControlsFromConfig(cfg) {
-    const densityPct = Math.round(cfg.density * 100);
-    const brakingPct = Math.round(cfg.slowdown_prob * 100);
-    const slowPct = Math.round(cfg.slow_fraction * 100);
+    document.getElementById("slider-density").value = String(Math.round(cfg.density * 100));
+    document.getElementById("slider-braking").value = String(Math.round(cfg.slowdown_prob * 100));
+    document.getElementById("slider-slow").value = String(Math.round(cfg.slow_fraction * 100));
+    updateSliderLabels();
 
-    document.getElementById("slider-density").value = String(densityPct);
-    document.getElementById("label-density").textContent = `${densityPct}%`;
-
-    document.getElementById("slider-braking").value = String(brakingPct);
-    document.getElementById("label-braking").textContent = `${brakingPct}%`;
-
-    document.getElementById("slider-slow").value = String(slowPct);
-    document.getElementById("label-slow").textContent = `${slowPct}%`;
-
-    // Sync Advanced Settings fields
     document.getElementById("adv-road-length").value = cfg.road_length;
     document.getElementById("adv-fast-vmax").value = cfg.fast_max_speed;
     document.getElementById("adv-slow-vmax").value = cfg.slow_max_speed;
-    document.getElementById("adv-layout").value = cfg.initial_layout;
-    document.getElementById("adv-speed-mode").value = cfg.initial_speed_mode;
     document.getElementById("adv-seed").value =
       cfg.seed_str !== null && cfg.seed_str !== undefined ? cfg.seed_str : "";
+
+    setPendingEdits(false);
   }
 
   function highlightPreset(presetId) {
     document.querySelectorAll(".preset-chip").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.presetId === presetId);
     });
-    const moreSelect = document.getElementById("adv-more-presets");
-    const extraIds = ["moderate_traffic", "deterministic", "stop_and_go_waves", "complete_gridlock"];
-    moreSelect.value = extraIds.includes(presetId) ? presetId : "";
   }
 
+  function updatePlayButtons() {
+    const playBtn = document.getElementById("btn-toggle-play");
+    const stepBtn = document.getElementById("btn-step-one");
+    const step = currentState && currentState.snapshot ? currentState.snapshot.step : 0;
+
+    if (isPlaying) {
+      playBtn.textContent = "Pause";
+    } else {
+      playBtn.textContent = step > 0 ? "Resume" : "Start";
+    }
+    stepBtn.disabled = isPlaying;
+  }
+
+  /* ==================== Live Readouts ==================== */
   function renderReadouts(state) {
     const snap = state.snapshot;
     const inst = state.instantaneous;
     const avg = state.averaged;
-    const ref = state.analytical_reference;
+    const step = snap.step;
 
-    // 4 Essential Live Measurements (plain-English physical units; N/A when undefined)
+    const contextEl = document.getElementById("metrics-step-context");
+    contextEl.textContent =
+      step === 0
+        ? "Step 0 \u00B7 Initial state (step or start to measure flow)"
+        : `Step ${step} \u00B7 Current step & ${avg.steps_averaged}-step session avg`;
+
+    // 1. Number of Vehicles
     document.getElementById("kpi-vehicles").textContent = String(snap.num_vehicles);
+    const vehSub =
+      snap.num_slow_vehicles > 0
+        ? `\u03C1 = ${fmt(snap.actual_density, 2)} \u00B7 ${snap.num_slow_vehicles} slow, ${snap.num_fast_vehicles} fast`
+        : `\u03C1 = ${fmt(snap.actual_density, 2)} (${snap.road_length} cells)`;
+    document.getElementById("kpi-vehicles-sub").textContent = vehSub;
+
+    // 2. Average Speed (km/h)
     document.getElementById("kpi-speed").textContent =
       inst.mean_speed_kmh === null ? "N/A" : `${fmt(inst.mean_speed_kmh, 1)} km/h`;
+    document.getElementById("kpi-speed-avg").textContent =
+      avg.mean_speed_kmh === null ? "Avg: N/A" : `Avg: ${fmt(avg.mean_speed_kmh, 1)} km/h`;
+
+    // 3. Traffic Flow (veh/h)
     document.getElementById("kpi-flow").textContent =
       inst.flow_veh_per_hour === null
         ? "N/A"
         : `${Math.round(inst.flow_veh_per_hour).toLocaleString()} veh/h`;
+    document.getElementById("kpi-flow-avg").textContent =
+      avg.mean_flow_veh_per_hour === null
+        ? "Avg: N/A"
+        : `Avg: ${Math.round(avg.mean_flow_veh_per_hour).toLocaleString()} veh/h`;
+
+    // 4. Stopped Vehicles (%)
     document.getElementById("kpi-stopped").textContent =
       inst.stopped_percent === null ? "N/A" : `${fmt(inst.stopped_percent, 1)}%`;
+    document.getElementById("kpi-stopped-avg").textContent =
+      avg.mean_stopped_percent === null ? "Avg: N/A" : `Avg: ${fmt(avg.mean_stopped_percent, 1)}%`;
+  }
 
-    // Secondary Detailed Metrics (inside collapsible Historical Graphs & Detailed Metrics)
-    document.getElementById("d-step").textContent = String(snap.step);
-    document.getElementById("d-rho").textContent = `${fmt(snap.actual_density, 4)} veh/cell`;
-    document.getElementById("d-classes").textContent =
-      `${snap.num_fast_vehicles} fast / ${snap.num_slow_vehicles} slow`;
-    document.getElementById("d-slow-share").textContent =
-      snap.actual_slow_fraction === null
-        ? "N/A"
-        : `${(snap.actual_slow_fraction * 100).toFixed(1)}%`;
-    document.getElementById("d-inst-speed").textContent =
-      inst.mean_speed === null ? "N/A" : `${fmt(inst.mean_speed, 3)} cells/step`;
-    document.getElementById("d-inst-flow").textContent =
-      inst.flow === null ? "N/A (at t=0)" : `${fmt(inst.flow, 4)} veh/step`;
-
-    document.getElementById("d-avg-steps").textContent = String(avg.steps_averaged);
-    document.getElementById("d-avg-speed").textContent =
-      avg.mean_speed === null
-        ? "N/A"
-        : `${fmt(avg.mean_speed, 3)} cells/step (${fmt(avg.mean_speed_kmh, 1)} km/h)`;
-    document.getElementById("d-avg-flow").textContent =
-      avg.mean_flow === null
-        ? "N/A"
-        : `${fmt(avg.mean_flow, 4)} veh/step (${Math.round(avg.mean_flow_veh_per_hour).toLocaleString()} veh/h)`;
-    document.getElementById("d-avg-stopped").textContent =
-      avg.mean_stopped_percent === null
-        ? "N/A"
-        : `${fmt(avg.mean_stopped_vehicles, 2)} (${fmt(avg.mean_stopped_percent, 1)}%)`;
-    document.getElementById("d-avg-class-speed").textContent =
-      `${fmt(avg.fast_mean_speed, 2)} / ${fmt(avg.slow_mean_speed, 2)} cells/step`;
-
-    if (ref.applicable) {
-      const tag =
-        ref.formula === "deterministic_exact_eq6"
-          ? `Exact J = ${fmt(ref.reference_flow, 4)} veh/step`
-          : `Approx. upper bound J ≈ ${fmt(ref.reference_flow, 4)} veh/step (not exact)`;
-      document.getElementById("d-analytical").textContent = tag;
+  function renderSpaceTimeLegend() {
+    const el = document.getElementById("spacetime-legend");
+    if (!el) return;
+    if (spaceTimeMode === "class") {
+      el.innerHTML =
+        '<span class="legend-item"><span class="swatch swatch-class-fast"></span>Fast vehicle class</span>' +
+        '<span class="legend-item"><span class="swatch swatch-class-slow"></span>Slow vehicle class</span>';
     } else {
-      document.getElementById("d-analytical").textContent = `N/A (${ref.reason})`;
+      el.innerHTML =
+        '<span class="legend-item"><span class="swatch swatch-stop"></span>Stopped (v = 0)</span>' +
+        '<span class="legend-item"><span class="swatch swatch-low"></span>Slow (v = 1&ndash;2)</span>' +
+        '<span class="legend-item"><span class="swatch swatch-mid"></span>Medium (v = 3&ndash;4)</span>' +
+        '<span class="legend-item"><span class="swatch swatch-high"></span>Fast (v &ge; 5)</span>';
     }
   }
 
@@ -143,10 +218,7 @@
     if (!currentState) return;
     if (!document.getElementById("page-simulation").classList.contains("is-active")) return;
 
-    ringHitTargets = Renderer.renderCircularRing(
-      document.getElementById("canvas-ring"),
-      currentState
-    );
+    Renderer.renderCircularRing(document.getElementById("canvas-ring"), currentState);
 
     if (document.getElementById("details-spacetime").open) {
       Renderer.renderSpaceTimeDiagram(
@@ -154,30 +226,6 @@
         currentState,
         spaceTimeMode
       );
-    }
-
-    if (document.getElementById("details-history").open) {
-      const maxSpeed = Math.max(1, currentState.config.fast_max_speed);
-      const history = currentState.history || [];
-
-      Renderer.renderLineChart(document.getElementById("chart-speed"), history, "mean_speed", {
-        yMin: 0,
-        yMax: maxSpeed,
-        color: "#0284c7",
-        formatTick: (v) => v.toFixed(1),
-      });
-      Renderer.renderLineChart(document.getElementById("chart-flow"), history, "flow", {
-        yMin: 0,
-        yMax: 1.0,
-        color: "#1d4ed8",
-        formatTick: (v) => v.toFixed(2),
-      });
-      Renderer.renderLineChart(document.getElementById("chart-stopped"), history, "stopped_percent", {
-        yMin: 0,
-        yMax: 100,
-        color: "#dc2626",
-        formatTick: (v) => `${Math.round(v)}%`,
-      });
     }
   }
 
@@ -190,9 +238,10 @@
     highlightPreset(state.preset_id);
     renderReadouts(state);
     renderCanvases();
-    updatePlayButton();
+    updatePlayButtons();
   }
 
+  /* ==================== Playback & Stepping ==================== */
   function stopPlayback() {
     isPlaying = false;
     if (playTimerId !== null) {
@@ -204,7 +253,7 @@
       activeAbortController = null;
     }
     isStepInFlight = false;
-    updatePlayButton();
+    updatePlayButtons();
   }
 
   async function executeStep(loop) {
@@ -232,7 +281,7 @@
     }
 
     if (loop && isPlaying) {
-      const delayMs = Math.max(40, Math.round(1000 / playbackFps));
+      const delayMs = Math.round(1000 / PLAYBACK_FPS);
       playTimerId = setTimeout(() => executeStep(true), delayMs);
     }
   }
@@ -241,7 +290,7 @@
     if (isPlaying) return;
     showError("");
     isPlaying = true;
-    updatePlayButton();
+    updatePlayButtons();
     executeStep(true);
   }
 
@@ -264,6 +313,11 @@
       throw new Error("Random seed must contain digits only (or be left blank).");
     }
 
+    const layout =
+      currentState && currentState.config ? currentState.config.initial_layout : "random";
+    const speedMode =
+      currentState && currentState.config ? currentState.config.initial_speed_mode : "zero";
+
     return {
       road_length: roadLength,
       density: Number(document.getElementById("slider-density").value) / 100.0,
@@ -271,22 +325,18 @@
       slow_fraction: Number(document.getElementById("slider-slow").value) / 100.0,
       max_speed: fastVmax,
       slow_max_speed: slowVmax,
-      initial_layout: document.getElementById("adv-layout").value,
-      initial_speed_mode: document.getElementById("adv-speed-mode").value,
+      initial_layout: layout,
+      initial_speed_mode: speedMode,
       seed: seedStr === "" ? null : seedStr,
     };
   }
 
-  async function reinitialize(payload, resumeIfRunning) {
-    const wasRunning = isPlaying;
+  async function reinitialize(payload) {
     stopPlayback();
     showError("");
     try {
       const state = await API.initSimulation(payload);
       applyState(state, true);
-      if (resumeIfRunning && wasRunning) {
-        startPlayback();
-      }
     } catch (err) {
       showError(err.message);
     }
@@ -303,6 +353,7 @@
     }
   }
 
+  /* ==================== Navigation & Modal ==================== */
   function setupNavigation() {
     document.querySelectorAll(".nav-link").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -313,11 +364,12 @@
         });
         if (target === "simulation") {
           renderCanvases();
+        } else if (target === "research" && window.TrafficResearch) {
+          window.TrafficResearch.onShow();
         }
       });
     });
 
-    // About Model modal dialog
     const dialog = document.getElementById("about-dialog");
     document.getElementById("btn-open-about").addEventListener("click", () => {
       if (typeof dialog.showModal === "function") dialog.showModal();
@@ -334,132 +386,106 @@
     });
   }
 
-  function setupHoverInspector() {
-    const canvas = document.getElementById("canvas-ring");
-    const inspector = document.getElementById("vehicle-inspector");
-
-    canvas.addEventListener("mousemove", (evt) => {
-      if (!ringHitTargets.length) return;
-      const rect = canvas.getBoundingClientRect();
-      const mx = evt.clientX - rect.left;
-      const my = evt.clientY - rect.top;
-
-      let closest = null;
-      let minDist = Infinity;
-      for (let i = 0; i < ringHitTargets.length; i++) {
-        const t = ringHitTargets[i];
-        const d = Math.hypot(mx - t.x, my - t.y);
-        if (d <= t.hitRadius && d < minDist) {
-          minDist = d;
-          closest = t;
-        }
-      }
-
-      if (closest) {
-        const kmh = (closest.speed * 27).toFixed(0);
-        const maxKmh = (closest.maxSpeed * 27).toFixed(0);
-        inspector.textContent =
-          `${closest.vehicleClass} #${closest.index + 1} · Cell ${closest.cell} · ` +
-          `Speed ${kmh} / ${maxKmh} km/h (${closest.speed}/${closest.maxSpeed} cells/step) · ` +
-          `Gap ahead: ${closest.gap} cells`;
-      } else {
-        inspector.textContent =
-          "Hover over any vehicle on the ring to inspect its speed, class, and headway gap.";
-      }
-    });
-  }
-
-  function bindPrimarySlider(sliderId, labelId) {
+  function bindPrimarySlider(sliderId) {
     const slider = document.getElementById(sliderId);
-    const label = document.getElementById(labelId);
     slider.addEventListener("input", () => {
-      label.textContent = `${slider.value}%`;
+      updateSliderLabels();
+      if (currentState && currentState.snapshot && currentState.snapshot.step > 0) {
+        setPendingEdits(true);
+      }
     });
     slider.addEventListener("change", () => {
-      try {
-        const payload = readPayloadFromControls();
-        reinitialize(payload, true);
-      } catch (err) {
-        showError(err.message);
+      updateSliderLabels();
+      if (!currentState || currentState.snapshot.step === 0) {
+        try {
+          reinitialize(readPayloadFromControls());
+        } catch (err) {
+          showError(err.message);
+        }
+      } else {
+        setPendingEdits(true);
       }
     });
   }
 
+  /* ==================== Bootstrap ==================== */
   async function bootstrap() {
+    setupTheme();
     setupNavigation();
-    setupHoverInspector();
-    window.TrafficAnalysis.init();
+    renderSpaceTimeLegend();
 
-    // Start/Pause toggle and Reset
+    if (window.TrafficResearch && typeof window.TrafficResearch.init === "function") {
+      window.TrafficResearch.init();
+    }
+
     document.getElementById("btn-toggle-play").addEventListener("click", () => {
       if (isPlaying) stopPlayback();
       else startPlayback();
+    });
+    document.getElementById("btn-step-one").addEventListener("click", () => {
+      if (!isPlaying) executeStep(false);
     });
     document.getElementById("btn-reset").addEventListener("click", resetSimulation);
 
     // 3 primary presets
     document.querySelectorAll(".preset-chip").forEach((btn) => {
       btn.addEventListener("click", () => {
-        reinitialize({ preset_id: btn.dataset.presetId }, false);
+        reinitialize({ preset_id: btn.dataset.presetId });
       });
     });
 
-    // Extra presets inside Advanced Settings
-    document.getElementById("adv-more-presets").addEventListener("change", (evt) => {
-      const id = evt.target.value;
-      if (id) {
-        reinitialize({ preset_id: id }, false);
-      }
-    });
+    // 3 primary sliders
+    bindPrimarySlider("slider-density");
+    bindPrimarySlider("slider-braking");
+    bindPrimarySlider("slider-slow");
 
-    // 3 primary sliders (density, random braking, slow vehicles)
-    bindPrimarySlider("slider-density", "label-density");
-    bindPrimarySlider("slider-braking", "label-braking");
-    bindPrimarySlider("slider-slow", "label-slow");
-
-    // Advanced Settings form & single step
-    document.getElementById("sim-advanced-form").addEventListener("submit", (evt) => {
-      evt.preventDefault();
+    // Pending parameter confirmation buttons
+    document.getElementById("btn-apply-pending").addEventListener("click", () => {
       try {
-        reinitialize(readPayloadFromControls(), false);
+        reinitialize(readPayloadFromControls());
       } catch (err) {
         showError(err.message);
       }
     });
-    document.getElementById("btn-step-one").addEventListener("click", () => {
-      if (!isPlaying) executeStep(false);
+    document.getElementById("btn-discard-pending").addEventListener("click", () => {
+      if (currentState) {
+        syncControlsFromConfig(currentState.config);
+      }
+      showError("");
     });
 
-    // Display playback speed slider (never resets the simulation)
-    const fpsSlider = document.getElementById("input-playback-fps");
-    const fpsLabel = document.getElementById("val-playback-fps");
-    fpsSlider.addEventListener("input", () => {
-      playbackFps = Number(fpsSlider.value);
-      fpsLabel.textContent = `${playbackFps} steps/s`;
+    // Collapsed Advanced Settings form
+    document.getElementById("sim-advanced-form").addEventListener("submit", (evt) => {
+      evt.preventDefault();
+      try {
+        reinitialize(readPayloadFromControls());
+      } catch (err) {
+        showError(err.message);
+      }
     });
 
-    // Secondary disclosures redraw immediately when expanded
+    // Space-time diagram toggle and color mode
     document.getElementById("details-spacetime").addEventListener("toggle", () => {
       renderCanvases();
     });
-    document.getElementById("details-history").addEventListener("toggle", () => {
-      renderCanvases();
-    });
-
-    // Space-time color toggle
     document.querySelectorAll("[data-st-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         spaceTimeMode = btn.dataset.stMode;
         document.querySelectorAll("[data-st-mode]").forEach((b) => {
           b.classList.toggle("is-active", b === btn);
         });
+        renderSpaceTimeLegend();
         renderCanvases();
       });
     });
 
-    window.addEventListener("resize", () => renderCanvases());
+    window.addEventListener("resize", () => {
+      renderCanvases();
+      if (window.TrafficResearch && typeof window.TrafficResearch.redraw === "function") {
+        window.TrafficResearch.redraw();
+      }
+    });
 
-    // Fetch initial state from Python backend
     try {
       const state = await API.getSimState();
       applyState(state, true);

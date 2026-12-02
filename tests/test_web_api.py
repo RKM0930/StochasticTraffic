@@ -39,7 +39,7 @@ def test_index_html_served_offline_with_zero_external_assets(client) -> None:
     resp = client.get("/")
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
-    assert "Stochastic Traffic Flow Laboratory" in html
+    assert "Stochastic Traffic Flow" in html
     # No external CDN links for scripts, stylesheets, or fonts.
     assert not re.search(r'(src|href)\s*=\s*["\']https?://', html, flags=re.IGNORECASE)
 

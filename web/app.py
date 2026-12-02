@@ -20,6 +20,7 @@ from web.experiments import (
 )
 from web.plotting import render_experiment_plot
 from web.presets import get_presets_list
+from web.research_data import load_research_results
 from web.session import (
     SimulationSession,
     StaleRevisionError,
@@ -67,6 +68,17 @@ def create_app() -> Flask:
     @app.get("/api/presets")
     def presets() -> Response:
         return _json_response({"presets": get_presets_list()})
+
+    @app.get("/api/research/results")
+    def research_results() -> Response:
+        try:
+            cached = app.extensions.get("research_results_cache")
+            if cached is None:
+                cached = load_research_results()
+                app.extensions["research_results_cache"] = cached
+            return _json_response(cached, status=200)
+        except FileNotFoundError as exc:
+            return _json_response({"error": str(exc)}, status=500)
 
     @app.get("/api/sim/state")
     def sim_state() -> Response:

@@ -25,14 +25,6 @@ window.TrafficAPI = (function () {
   }
 
   return {
-    getHealth() {
-      return requestJson("/api/health", { method: "GET" });
-    },
-
-    getPresets() {
-      return requestJson("/api/presets", { method: "GET" });
-    },
-
     getSimState() {
       return requestJson("/api/sim/state", { method: "GET" });
     },
@@ -64,33 +56,15 @@ window.TrafficAPI = (function () {
       });
     },
 
-    startExperiment(payload) {
-      return requestJson("/api/experiments/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-    },
-
-    getExperimentJob(jobId) {
-      return requestJson(`/api/experiments/${encodeURIComponent(jobId)}`, {
-        method: "GET",
-      });
-    },
-
-    cancelExperimentJob(jobId) {
-      return requestJson(`/api/experiments/${encodeURIComponent(jobId)}/cancel`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
+    getResearchResults() {
+      return requestJson("/api/research/results", { method: "GET" });
     },
 
     runVerification(payload) {
       return requestJson("/api/verification/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(payload || {}),
       });
     },
   };
