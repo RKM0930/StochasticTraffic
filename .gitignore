@@ -73,3 +73,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.iml
+
+#xml file
+repomix-output.xml
