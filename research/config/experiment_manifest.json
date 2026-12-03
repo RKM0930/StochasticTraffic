@@ -337,5 +337,5 @@
       "slow_mean_speed": 1.8083333333333333
     }
   ],
-  "model_status_note": "Provisional Nagel-Schreckenberg cellular automaton model (homogeneous baseline + two-class heterogeneous extension). Results represent verified computational experiments, not empirical real-world validation."
+  "model_status_note": "Single-lane Nagel-Schreckenberg cellular automaton model (homogeneous baseline + two-class heterogeneous extension). Results represent verified computational experiments, not empirical real-world validation."
 }

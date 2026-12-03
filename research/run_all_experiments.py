@@ -1219,7 +1219,7 @@ def main() -> int:
             },
             "spacetime_regimes": st_meta,
             "model_status_note": (
-                "Provisional Nagel-Schreckenberg cellular automaton model (homogeneous "
+                "Single-lane Nagel-Schreckenberg cellular automaton model (homogeneous "
                 "baseline + two-class heterogeneous extension). Results represent "
                 "verified computational experiments, not empirical real-world validation."
             ),
