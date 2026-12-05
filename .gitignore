@@ -14,6 +14,7 @@ ENV/
 # Packaging / distribution / build artifacts
 build/
 dist/
+.vercel/
 downloads/
 eggs/
 .eggs/
